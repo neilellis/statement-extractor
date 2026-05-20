@@ -109,7 +109,9 @@ export function RelationshipGraph({ statements }: RelationshipGraphProps) {
       .attr('font-size', '10px')
       .attr('fill', '#64748b')
       .attr('text-anchor', 'middle')
-      .text(d => d.predicate.length > 20 ? d.predicate.slice(0, 17) + '...' : d.predicate);
+      .text(d => d.predicate.length > 30 ? d.predicate.slice(0, 27) + '...' : d.predicate);
+    // Full predicate as tooltip when the label is truncated.
+    linkLabel.append('title').text(d => d.predicate);
 
     // Draw nodes
     const node = g.append('g')
@@ -147,13 +149,15 @@ export function RelationshipGraph({ statements }: RelationshipGraphProps) {
       .style('filter', 'drop-shadow(0 2px 4px rgba(0,0,0,0.2))');
 
     // Node labels
-    node.append('text')
+    const nodeLabel = node.append('text')
       .attr('dy', 30)
       .attr('text-anchor', 'middle')
       .attr('font-size', '11px')
       .attr('fill', '#1e293b')
       .attr('font-weight', '500')
-      .text(d => d.name.length > 15 ? d.name.slice(0, 12) + '...' : d.name);
+      .text(d => d.name.length > 25 ? d.name.slice(0, 22) + '...' : d.name);
+    // Full name as tooltip when the label is truncated.
+    nodeLabel.append('title').text(d => d.name);
 
     // Update positions on tick
     simulation.on('tick', () => {

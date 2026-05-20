@@ -262,7 +262,7 @@ function TaxonomyBadge({
   );
 }
 
-/** Helper: does an entity carry any context worth showing under the triple? */
+/** Helper: does an entity carry any context worth showing in its role cell? */
 function hasEntityContext(e: Entity): boolean {
   return Boolean(
     e.canonicalId
@@ -270,6 +270,89 @@ function hasEntityContext(e: Entity): boolean {
       || e.matchMethod
       || (e.text && e.text !== e.name)
       || (e.fqn && e.fqn !== e.name),
+  );
+}
+
+/** One side of the triple: the subject or object cell, role-coloured and
+ *  self-contained (badge + inline context). */
+function EntityCell({ role, entity }: { role: 'subject' | 'object'; entity: Entity }) {
+  const accent
+    = role === 'subject'
+      ? { bar: 'border-l-4 border-sky-500', label: 'text-sky-700' }
+      : { bar: 'border-l-4 border-emerald-500', label: 'text-emerald-700' };
+
+  if (!entity.name) {
+    return (
+      <div className={`rounded-r bg-gray-50 p-3 min-w-0 ${accent.bar} border-dashed`}>
+        <div className={`text-[10px] font-semibold uppercase tracking-wider mb-1.5 ${accent.label}`}>
+          {role}
+        </div>
+        <span className="text-xs text-gray-400 italic">(none)</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`rounded-r bg-white p-3 min-w-0 ${accent.bar} space-y-2`}>
+      <div className={`text-[10px] font-semibold uppercase tracking-wider ${accent.label}`}>
+        {role}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <EntityBadge name={entity.name} type={entity.type} />
+      </div>
+      {hasEntityContext(entity) && <EntityContextLine entity={entity} />}
+    </div>
+  );
+}
+
+/** The relationship cell — the actual predicate, optional category and
+ *  optional "was: <original>" sub-line when a canonical predicate replaced
+ *  the raw extracted one. */
+function PredicateCell({
+  predicate,
+  canonicalPredicate,
+  category,
+}: {
+  predicate: string;
+  canonicalPredicate?: string;
+  category?: string;
+}) {
+  const display = canonicalPredicate || predicate;
+  const showOriginal = Boolean(canonicalPredicate && canonicalPredicate !== predicate);
+  return (
+    <div className="rounded bg-slate-50 border border-slate-200 p-3 flex flex-col items-center justify-center text-center min-w-0 space-y-1">
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+        predicate
+      </div>
+      <div className="font-semibold text-slate-800 break-words leading-snug">
+        {display}
+      </div>
+      {category && (
+        <span
+          className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200"
+          title="Predicate category"
+        >
+          {category}
+        </span>
+      )}
+      {showOriginal && (
+        <div
+          className="text-[10px] text-slate-400 italic break-words"
+          title={`Original extracted predicate: "${predicate}"`}
+        >
+          was: &ldquo;{predicate}&rdquo;
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Small chevron between cells; only visible on >=sm screens (stack on mobile). */
+function TripleArrow() {
+  return (
+    <div className="hidden sm:flex items-center justify-center text-gray-300">
+      <ArrowRight className="w-4 h-4" aria-hidden />
+    </div>
   );
 }
 
@@ -284,77 +367,45 @@ function StatementCard({ statement, index }: { statement: Statement; index: numb
   const hiddenTaxonomyCount = Math.max(0, taxonomy.length - visibleTaxonomy.length);
   const canExpand = taxonomy.length > 3;
 
-  const subjectHasContext = hasEntityContext(statement.subject);
-  const objectHasContext = Boolean(statement.object.name) && hasEntityContext(statement.object);
-  const showContextSection = subjectHasContext || objectHasContext;
-
   return (
     <div className="editorial-card p-4 space-y-3">
-      {/* Triple line — the focal point. Index, type-tinted SVO badges,
-          predicate-category chip, and a quiet meta cluster on the right. */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3 flex-1 min-w-0">
-          <span className="text-xs font-bold text-gray-400 mt-1">#{index + 1}</span>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 flex-1 min-w-0">
-            <EntityBadge name={statement.subject.name} type={statement.subject.type} />
-            <ArrowRight className="w-4 h-4 text-gray-400 flex-shrink-0" />
-            <span className="font-semibold text-gray-700">
-              {statement.canonicalPredicate || statement.predicate}
-              {statement.canonicalPredicate
-                && statement.canonicalPredicate !== statement.predicate && (
-                  <span
-                    className="text-gray-400 font-normal ml-1"
-                    title={`Original: "${statement.predicate}"`}
-                  >
-                    *
-                  </span>
-                )}
-            </span>
-            {statement.predicateCategory && (
-              <span
-                className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200"
-                title="Predicate category"
-              >
-                {statement.predicateCategory}
-              </span>
-            )}
-            {statement.object.name && (
-              <>
-                <ArrowRight className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                <EntityBadge name={statement.object.name} type={statement.object.type} />
-              </>
-            )}
-          </div>
-        </div>
-        <div className="flex flex-col items-end gap-1 text-xs flex-shrink-0">
+      {/* Header strip: index on the left, meta (confidence / method) on the right.
+          Kept tiny so the triple grid below is the visual focus. */}
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-bold text-gray-400">#{index + 1}</span>
+        <div className="flex items-center gap-1.5">
           <ConfidenceBadge confidence={statement.confidence} />
           {statement.extractionMethod && <ExtractionMethodBadge method={statement.extractionMethod} />}
         </div>
       </div>
 
-      {/* Entity context — one tight row per entity that has anything to add.
-          Skips silently when neither side is qualified. */}
-      {showContextSection && (
-        <div className="pl-6 space-y-1.5 border-l-2 border-gray-100 ml-1.5">
-          {subjectHasContext && (
-            <div>
-              <span className="text-[10px] uppercase tracking-wide text-gray-400 mr-2">Subject</span>
-              <EntityContextLine entity={statement.subject} />
-            </div>
-          )}
-          {objectHasContext && (
-            <div>
-              <span className="text-[10px] uppercase tracking-wide text-gray-400 mr-2">Object</span>
-              <EntityContextLine entity={statement.object} />
-            </div>
-          )}
+      {/* Triple grid — the focal point. Each cell carries its own role label
+          and accent, so reader knows which is subject / predicate / object
+          at a glance. On <sm screens, the three cells stack and the arrows
+          hide. */}
+      <div className="grid gap-2 sm:gap-1 grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1.1fr)_auto_minmax(0,1fr)] items-stretch">
+        <EntityCell role="subject" entity={statement.subject} />
+        <TripleArrow />
+        <PredicateCell
+          predicate={statement.predicate}
+          canonicalPredicate={statement.canonicalPredicate}
+          category={statement.predicateCategory}
+        />
+        <TripleArrow />
+        <EntityCell role="object" entity={statement.object} />
+      </div>
+
+      {/* Source text */}
+      {statement.text && (
+        <div className="flex items-start gap-2">
+          <Quote className="w-4 h-4 text-gray-300 flex-shrink-0 mt-0.5" />
+          <p className="text-sm text-gray-600 italic leading-relaxed">{statement.text}</p>
         </div>
       )}
 
-      {/* Labels + topics merged onto one wrapping row when both are small.
-          Keep them separate visually only when topics need an expander. */}
+      {/* Labels + topics */}
       {(labelsToShow.length > 0 || taxonomy.length > 0) && (
-        <div className="pl-6 space-y-1.5">
+        <div className="space-y-1.5">
           {labelsToShow.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               {labelsToShow.map((label, i) => (
@@ -392,14 +443,6 @@ function StatementCard({ statement, index }: { statement: Statement; index: numb
               )}
             </div>
           )}
-        </div>
-      )}
-
-      {/* Source text */}
-      {statement.text && (
-        <div className="flex items-start gap-2 pl-6">
-          <Quote className="w-4 h-4 text-gray-300 flex-shrink-0 mt-0.5" />
-          <p className="text-sm text-gray-600 italic leading-relaxed">{statement.text}</p>
         </div>
       )}
     </div>
