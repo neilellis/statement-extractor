@@ -89,6 +89,7 @@ export default function Home() {
   const [showWarmUpDialog, setShowWarmUpDialog] = useState(false);
   const [showTimeoutDialog, setShowTimeoutDialog] = useState(false);
   const [warmUpDialogDismissed, setWarmUpDialogDismissed] = useState(false);
+  const [activeView, setActiveView] = useState<'statements' | 'graph'>('statements');
   // Held outside React state so the Cancel button can abort the in-flight
   // poll loop without re-rendering. Cleared once the run finishes.
   const pollAbortRef = useRef<AbortController | null>(null);
@@ -345,62 +346,87 @@ export default function Home() {
           <div className="max-w-6xl mx-auto">
             <RateLimitBanner message={rateLimitMessage} />
 
-            <div className="grid lg:grid-cols-2 gap-8">
-              {/* Statements List / Editor */}
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-2">
-                    <FileText className="w-5 h-5 text-red-600" />
-                    <h2 className="font-bold text-xl">Statements</h2>
-                  </div>
+            {/* Tab bar: Statements / Graph. Correct toggle lives on the right
+                of the bar and is only relevant when statements are active. */}
+            <div className="flex items-center justify-between mb-4 border-b border-gray-200">
+              <div className="flex gap-1">
+                <button
+                  onClick={() => setActiveView('statements')}
+                  className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition-colors ${
+                    activeView === 'statements'
+                      ? 'border-red-600 text-black'
+                      : 'border-transparent text-gray-500 hover:text-black'
+                  }`}
+                >
+                  <FileText className="w-4 h-4" />
+                  Statements
                   {statements.length > 0 && (
-                    <button
-                      onClick={toggleEditMode}
-                      className="inline-flex items-center gap-2 px-3 py-1.5 text-sm font-semibold text-gray-600 hover:text-black border rounded transition-colors"
+                    <span
+                      className={`text-xs px-1.5 py-0.5 rounded ${
+                        activeView === 'statements'
+                          ? 'bg-red-50 text-red-700'
+                          : 'bg-gray-100 text-gray-500'
+                      }`}
                     >
-                      {isEditMode ? (
-                        <>
-                          <Eye className="w-4 h-4" />
-                          View
-                        </>
-                      ) : (
-                        <>
-                          <Edit3 className="w-4 h-4" />
-                          Correct
-                        </>
-                      )}
-                    </button>
+                      {statements.length}
+                    </span>
                   )}
-                </div>
-                <div className="editorial-card p-4 md:p-6 min-h-[400px]">
+                </button>
+                <button
+                  onClick={() => setActiveView('graph')}
+                  className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition-colors ${
+                    activeView === 'graph'
+                      ? 'border-red-600 text-black'
+                      : 'border-transparent text-gray-500 hover:text-black'
+                  }`}
+                >
+                  <Network className="w-4 h-4" />
+                  Relationship Graph
+                </button>
+              </div>
+              {activeView === 'statements' && statements.length > 0 && (
+                <button
+                  onClick={toggleEditMode}
+                  className="inline-flex items-center gap-2 px-3 py-1.5 text-sm font-semibold text-gray-600 hover:text-black border rounded transition-colors mb-2"
+                >
                   {isEditMode ? (
-                    <StatementEditor
-                      statements={editedStatements}
-                      onChange={handleStatementsChange}
-                      onSubmit={handleSubmitCorrection}
-                      isSubmitting={isSubmitting}
-                      hasChanges={hasChanges}
-                    />
+                    <>
+                      <Eye className="w-4 h-4" />
+                      View
+                    </>
                   ) : (
-                    <StatementList
-                      statements={statements}
-                      onLike={handleLike}
-                      isLiking={isLiking}
-                      hasLiked={hasLiked}
-                    />
+                    <>
+                      <Edit3 className="w-4 h-4" />
+                      Correct
+                    </>
                   )}
-                </div>
-              </div>
-
-              {/* Relationship Graph */}
-              <div>
-                <div className="flex items-center gap-2 mb-4">
-                  <Network className="w-5 h-5 text-red-600" />
-                  <h2 className="font-bold text-xl">Relationship Graph</h2>
-                </div>
-                <RelationshipGraph statements={isEditMode ? editedStatements : statements} />
-              </div>
+                </button>
+              )}
             </div>
+
+            {/* Tab content */}
+            {activeView === 'statements' ? (
+              <div className="editorial-card p-4 md:p-6 min-h-[400px]">
+                {isEditMode ? (
+                  <StatementEditor
+                    statements={editedStatements}
+                    onChange={handleStatementsChange}
+                    onSubmit={handleSubmitCorrection}
+                    isSubmitting={isSubmitting}
+                    hasChanges={hasChanges}
+                  />
+                ) : (
+                  <StatementList
+                    statements={statements}
+                    onLike={handleLike}
+                    isLiking={isLiking}
+                    hasLiked={hasLiked}
+                  />
+                )}
+              </div>
+            ) : (
+              <RelationshipGraph statements={isEditMode ? editedStatements : statements} />
+            )}
 
             {/* Export Formats */}
             <div className="mt-8">
