@@ -102,6 +102,51 @@ for rec, sim in plugin._get_database().search(emb, top_k=10):
 
 Run with `uv run python /tmp/probe.py` from `statement-extractor-lib/`. This skips the full pipeline and is the fastest way to isolate "DB has the wrong record" from "filter cut a good record" from "LLM rejected a good candidate".
 
+## Local web UI (`regression_ui/`)
+
+For interactive iteration there's a local FastAPI app that uses the same loader/asserter as pytest. Start it from `statement-extractor-lib/`:
+
+```bash
+uv run python -m regression_ui.server         # serves http://localhost:8123/
+```
+
+What it offers:
+
+- Sidebar list of fixtures with rule counts.
+- **Two editor tabs:** *Form* (default — per-expectation cards with the rule fields surfaced as inputs/checkboxes) and *YAML* (raw textarea). Switching tabs round-trips through the server (`POST /api/fixtures/parse-yaml` and `/render-yaml`) so PyYAML is authoritative and multi-line strings stay in `|` block scalar form.
+- **Live log streaming.** Click Run and the "Log" results tab fills with pipeline INFO/WARNING records in real time via Server-Sent Events (`GET /api/fixtures/{name}/run-stream`). Watch entity-resolution decisions happen — qualifier candidate lists, LLM verdicts, matches — instead of staring at a spinner. Toolbar `DEBUG` / `INFO` / `WARNING` / `ERROR` selector lets you dial volume.
+- **Analyse** button: after a run, generates a self-contained Markdown prompt (fixture + expectations + full `RunResult` JSON + log excerpt). Copy and paste into a Claude Code session running in the corp-extractor repo. The prompt asks Claude to *review whether the extraction output is correct for the input* — not just to explain rule failures, so even a "passed" run can surface missed entities or wrong canonical IDs — then propose a concrete fix plan citing file paths. No CLI calls from the server; no API spend.
+- **JSON** results tab: full `RunResult` (now including `statements` with subject/predicate/object texts and canonical IDs, plus canonical entities, failures, error, durations) rendered with syntax-coloured keys/values and collapsible `{ … }` / `[ … ]` blocks. **Copy JSON** button. Useful when debugging an obscure field that isn't surfaced in the Summary / Canonical entities / Failures tabs.
+- Tabbed results pane: *Log* | *Summary* | *Canonical entities* | *Failures* | *Analysis* | *JSON*. Auto-focuses Canonical entities on pass and Summary on fail so the interesting view is immediately visible.
+- "New" creates an empty fixture from a template; the slug must satisfy `^[a-z0-9][a-z0-9_-]{0,63}$`.
+- Run executes the **real** `ExtractionPipeline` on `text` and renders the same assertions pytest would run, plus the full table of `CanonicalEntity` records (text / canonical_id / canonical_name / method / confidence). Pick rules empirically by inspecting what actually came out, rather than guessing.
+- The pipeline is loaded once on the first Run click and cached in-process. **Restart the server after editing plugin code under `src/statement_extractor/`** — the cached pipeline holds the old code.
+- Edits land directly in `tests/fixtures/regression/*.yaml`, so the next pytest run and the pre-push hook pick them up automatically.
+
+Use the UI to author and debug fixtures; use pytest (and the pre-push hook) as the gate. The UI is single-user, localhost-only, no auth.
+
+Endpoints (handy for scripted bulk edits / curl):
+
+| Method | Path |
+|---|---|
+| `GET`    | `/api/health` |
+| `GET`    | `/api/fixtures` |
+| `GET`    | `/api/fixtures/{name}` (raw YAML) |
+| `PUT`    | `/api/fixtures/{name}` (validates schema + name) |
+| `GET`    | `/api/fixtures/{name}/parsed` (structured JSON) |
+| `PUT`    | `/api/fixtures/{name}/parsed` (server serialises to YAML) |
+| `POST`   | `/api/fixtures/parse-yaml` (pure transform) |
+| `POST`   | `/api/fixtures/render-yaml` (pure transform) |
+| `POST`   | `/api/fixtures` (`{name, yaml_text?}`) |
+| `DELETE` | `/api/fixtures/{name}` |
+| `POST`   | `/api/fixtures/{name}/run` (sync, returns full RunResult incl. `statements`) |
+| `GET`    | `/api/fixtures/{name}/run-stream` (SSE — log + done/error events) |
+| `GET`    | `/api/fixtures/{name}/analyse-prompt` (returns `{prompt}` — Markdown to paste into Claude Code) |
+
+Concurrent runs return `409`. The lock stays held until the pipeline future actually completes, even if the browser closes the stream — so closing a tab mid-run doesn't let a second run capture the first run's still-flowing logs.
+
+See `regression_ui/README.md` for more.
+
 ## Pre-push hook
 
 The hook (`.githooks/pre-push`) runs this suite on every `git push`. Activate once per clone:

@@ -1,0 +1,1150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>corp-extractor regression UI</title>
+  <style>
+    :root {
+      --bg: #f5f5f7;
+      --panel: #ffffff;
+      --border: #d8d8d8;
+      --border-strong: #bfbfbf;
+      --muted: #6a6a6a;
+      --text: #1f1f1f;
+      --accent: #1b5fb5;
+      --accent-soft: #e6efff;
+      --ok: #1b8a3a;
+      --bad: #c4302b;
+      --warn: #b07b00;
+      --debug: #8a8a8a;
+      --row: #fafbfc;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; height: 100%; }
+    body {
+      font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+      display: grid; grid-template-rows: auto 1fr; height: 100vh;
+    }
+    header {
+      padding: 8px 14px; border-bottom: 1px solid var(--border);
+      background: var(--panel); display: flex; align-items: center; gap: 12px;
+    }
+    header h1 { font-size: 14px; font-weight: 600; margin: 0; }
+    header .health { color: var(--muted); font-size: 12px; }
+
+    main { display: grid; grid-template-columns: 260px 1fr; min-height: 0; }
+
+    aside {
+      border-right: 1px solid var(--border); background: var(--panel);
+      display: flex; flex-direction: column; min-height: 0;
+    }
+    aside .sidebar-head {
+      padding: 8px 10px; display: flex; gap: 6px; align-items: center;
+      border-bottom: 1px solid var(--border);
+    }
+    aside .sidebar-head input {
+      flex: 1; padding: 4px 6px; border: 1px solid var(--border); border-radius: 3px;
+      font: inherit;
+    }
+    aside ul { list-style: none; padding: 4px 0; margin: 0; overflow-y: auto; flex: 1; }
+    aside li {
+      padding: 6px 12px; cursor: pointer; border-left: 3px solid transparent;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+    }
+    aside li:hover { background: #f0f3f8; }
+    aside li.active { background: var(--accent-soft); border-left-color: var(--accent); }
+    aside li .meta { display: block; color: var(--muted); font-size: 11px; }
+    aside li.invalid { color: var(--bad); }
+
+    section.editor {
+      display: grid; grid-template-rows: auto auto 1fr auto 1fr; min-height: 0;
+    }
+    section.editor .toolbar {
+      padding: 8px 12px; display: flex; gap: 8px; align-items: center;
+      border-bottom: 1px solid var(--border); background: var(--panel);
+    }
+    section.editor .toolbar .spacer { flex: 1; }
+    section.editor .toolbar .badge {
+      padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600;
+      background: #eee; color: var(--muted);
+    }
+    section.editor .toolbar .badge.passed { background: #e3f6e7; color: var(--ok); }
+    section.editor .toolbar .badge.failed { background: #fde6e5; color: var(--bad); }
+    section.editor .toolbar .badge.error  { background: #fff3d6; color: var(--warn); }
+    section.editor .toolbar .badge.running { background: var(--accent-soft); color: var(--accent); }
+    section.editor .toolbar .badge.saved  { background: #e3f6e7; color: var(--ok); }
+
+    .tabs { display: flex; gap: 1px; padding: 4px 8px 0;
+      background: var(--panel); border-bottom: 1px solid var(--border); }
+    .tab {
+      padding: 5px 12px; cursor: pointer; border: 1px solid var(--border);
+      border-bottom: none; background: #ececec; color: var(--muted);
+      font-size: 12px; border-radius: 3px 3px 0 0; margin-bottom: -1px;
+    }
+    .tab.active { background: var(--panel); color: var(--text); border-bottom-color: var(--panel); }
+    .tab .count { color: var(--muted); margin-left: 4px; font-size: 11px; }
+    .tab.active .count { color: inherit; }
+
+    button {
+      padding: 4px 10px; border: 1px solid var(--border); background: var(--panel);
+      border-radius: 3px; cursor: pointer; font: inherit;
+    }
+    button:hover { background: var(--accent-soft); }
+    button.primary { background: var(--accent); color: white; border-color: var(--accent); }
+    button.primary:hover { background: #1750a0; }
+    button.danger  { color: var(--bad); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* --- editor panes --- */
+    .pane { display: none; min-height: 0; background: var(--panel); overflow: auto; }
+    .pane.active { display: block; }
+    .pane.flex { display: none; flex-direction: column; }
+    .pane.flex.active { display: flex; }
+
+    textarea {
+      width: 100%; padding: 10px 12px;
+      border: none; resize: none; outline: none;
+      font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: var(--panel); color: var(--text);
+      tab-size: 2;
+    }
+    textarea.yaml-editor { height: 100%; flex: 1; }
+
+    .form {
+      padding: 12px 14px; display: grid; gap: 12px;
+    }
+    .form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+    .form label .req { color: var(--bad); }
+    .form label > input, .form label > textarea, .form label > select {
+      font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 5px 7px; border: 1px solid var(--border); border-radius: 3px;
+      color: var(--text); background: var(--panel);
+    }
+    .form label > textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+    .form label > textarea.article { min-height: 140px; }
+    .form label > textarea.desc { min-height: 60px; }
+    .form label > input:focus, .form label > textarea:focus {
+      outline: 2px solid var(--accent-soft); border-color: var(--accent);
+    }
+    .form .row-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+    .entities-head {
+      display: flex; align-items: center; gap: 10px;
+      padding: 6px 0; border-top: 1px solid var(--border); margin-top: 4px;
+    }
+    .entities-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
+    .entities-head .spacer { flex: 1; }
+
+    .entity-card {
+      border: 1px solid var(--border); border-radius: 4px; padding: 10px 12px;
+      background: var(--row); display: grid; gap: 8px;
+    }
+    .entity-card .ec-head {
+      display: flex; align-items: center; gap: 8px;
+    }
+    .entity-card .ec-text {
+      flex: 1; padding: 5px 7px; border: 1px solid var(--border-strong); border-radius: 3px;
+      font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .entity-card .ec-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px;
+    }
+    .entity-card label.check {
+      display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text);
+    }
+    .entity-card label.regex {
+      display: grid; gap: 3px; font-size: 11px; color: var(--muted);
+    }
+    .entity-card label.regex > input {
+      padding: 4px 6px; border: 1px solid var(--border); border-radius: 3px;
+      font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .entity-card label.reason { grid-column: 1 / -1; }
+
+    /* --- resize handle between editor and results --- */
+    .resize-handle {
+      height: 5px; background: var(--border); cursor: row-resize;
+    }
+
+    /* --- results --- */
+    .results-pane {
+      display: flex; flex-direction: column; min-height: 0;
+      background: var(--panel); border-top: 1px solid var(--border);
+    }
+    .results-pane .tabs { padding: 4px 8px 0; border-bottom: 1px solid var(--border); }
+    .results-body {
+      flex: 1; overflow: auto; padding: 10px 14px;
+    }
+    .results-body.log {
+      padding: 6px 8px;
+      background: #1d1f23; color: #e8e8e8;
+      font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .log-row { display: grid; grid-template-columns: 70px 60px 1fr; gap: 6px; padding: 1px 2px; }
+    .log-row .ts { color: #8a8a8a; }
+    .log-row .lv { font-weight: 600; }
+    .log-row .lv.DEBUG    { color: #888; }
+    .log-row .lv.INFO     { color: #e8e8e8; }
+    .log-row .lv.WARNING  { color: #f5b342; }
+    .log-row .lv.ERROR    { color: #ff7468; }
+    .log-row .msg { white-space: pre-wrap; word-break: break-word; }
+    .log-row .msg .logger { color: #7da6dd; margin-right: 6px; }
+    .results-pane h2 {
+      font-size: 11px; font-weight: 600; margin: 0 0 6px 0; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.04em;
+    }
+    .results-pane section + section { margin-top: 16px; }
+    .failures { list-style: none; padding: 0; margin: 0; }
+    .failures li {
+      padding: 6px 8px; background: #fde6e5; border-left: 3px solid var(--bad);
+      margin-bottom: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px; white-space: pre-wrap; word-break: break-word;
+    }
+    table.entities {
+      border-collapse: collapse; width: 100%; font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    table.entities th, table.entities td {
+      padding: 4px 8px; text-align: left; border-bottom: 1px solid #ececec;
+      vertical-align: top;
+    }
+    table.entities th {
+      color: var(--muted); font-weight: 600; font-size: 11px;
+      background: #f7f7f9; position: sticky; top: 0;
+    }
+    table.entities .none { color: var(--muted); }
+    .muted { color: var(--muted); }
+    .empty { color: var(--muted); padding: 16px 0; text-align: center; }
+    pre.traceback {
+      background: #fcf8e3; padding: 8px; border: 1px solid #f3e3a3;
+      border-radius: 3px; max-height: 200px; overflow: auto;
+      font-size: 11px; white-space: pre-wrap;
+    }
+
+    /* --- Analysis pane --- */
+    .results-body.analysis {
+      display: flex; flex-direction: column; min-height: 0;
+      padding: 0;
+    }
+    .results-body.analysis .analysis-head {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 12px; border-bottom: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .results-body.analysis .analysis-head .hint {
+      color: var(--muted); font-size: 11px; flex: 1;
+    }
+    .results-body.analysis textarea {
+      flex: 1; width: 100%; padding: 10px 12px;
+      border: none; outline: none; resize: none;
+      font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: var(--panel); color: var(--text);
+    }
+
+    /* --- JSON pane --- */
+    .results-body.json {
+      padding: 0;
+      display: flex; flex-direction: column; min-height: 0;
+    }
+    .json-head {
+      display: flex; align-items: center; gap: 10px;
+      padding: 6px 10px; border-bottom: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .json-head .hint { color: var(--muted); font-size: 11px; flex: 1; }
+    .json-body {
+      flex: 1; overflow: auto;
+      padding: 8px 12px;
+      background: #1d1f23; color: #d8d8d8;
+      font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .json-body details { margin: 0; }
+    .json-body summary {
+      cursor: pointer; list-style: none; outline: none;
+    }
+    .json-body summary::-webkit-details-marker { display: none; }
+    .json-body summary::before {
+      content: "▶"; color: #8a8a8a; margin-right: 5px;
+      display: inline-block; transition: transform 0.1s; font-size: 10px;
+    }
+    .json-body details[open] > summary::before { transform: rotate(90deg); }
+    .json-body .indent { padding-left: 16px; }
+    .json-body .row { padding: 0; }
+    .j-key { color: #c082ff; }
+    .j-string { color: #e6c07b; }
+    .j-number { color: #d19a66; }
+    .j-bool   { color: #56b6c2; font-weight: 600; }
+    .j-null   { color: #888; font-style: italic; }
+    .j-punct  { color: #8a8a8a; }
+    .j-summary { color: #8a8a8a; font-style: italic; }
+    .error-banner {
+      padding: 8px 12px; background: #fde6e5; border-bottom: 1px solid var(--bad);
+      color: var(--bad); font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>corp-extractor regression UI</h1>
+    <span class="health" id="health">…</span>
+  </header>
+  <main>
+    <aside>
+      <div class="sidebar-head">
+        <input id="newName" placeholder="new-fixture-slug" />
+        <button id="createBtn" title="Create a new fixture with this slug">+ New</button>
+      </div>
+      <ul id="list"><li class="empty">Loading…</li></ul>
+    </aside>
+
+    <section class="editor" id="editorSection">
+      <!-- Toolbar -->
+      <div class="toolbar">
+        <strong id="currentName" class="muted">— pick a fixture —</strong>
+        <span id="status" class="badge"></span>
+        <span class="spacer"></span>
+        <label class="muted" style="font-size: 11px; display: flex; align-items: center; gap: 4px;">
+          log
+          <select id="logLevel" style="font: inherit; padding: 2px 4px;">
+            <option value="DEBUG">DEBUG</option>
+            <option value="INFO" selected>INFO</option>
+            <option value="WARNING">WARNING</option>
+            <option value="ERROR">ERROR</option>
+          </select>
+        </label>
+        <button id="saveBtn" disabled>Save</button>
+        <button id="runBtn" class="primary" disabled>Run</button>
+        <button id="analyseBtn" disabled title="Generate a Markdown prompt to paste into Claude Code">Analyse</button>
+        <button id="deleteBtn" class="danger" disabled>Delete</button>
+      </div>
+
+      <!-- Editor tabs -->
+      <div class="tabs editor-tabs">
+        <div class="tab active" data-edtab="form">Form</div>
+        <div class="tab"          data-edtab="yaml">YAML</div>
+        <div id="parseErr" class="muted" style="margin-left:auto; padding:5px 8px; font-size:11px;"></div>
+      </div>
+
+      <!-- Form pane -->
+      <div class="pane active" id="paneForm">
+        <div class="form">
+          <label>description
+            <textarea id="fDescription" class="desc" placeholder="One-line summary…"></textarea>
+          </label>
+          <label>text <span class="req">(required)</span>
+            <textarea id="fText" class="article" placeholder="The input article."></textarea>
+          </label>
+          <label>min_statements
+            <input id="fMinStatements" type="number" min="0" step="1" value="0" style="max-width: 120px" />
+          </label>
+
+          <div class="entities-head">
+            <h3>Entity expectations</h3>
+            <span class="spacer"></span>
+            <button id="addEntityBtn">+ Add expectation</button>
+          </div>
+          <div id="entitiesList"></div>
+        </div>
+      </div>
+
+      <!-- YAML pane -->
+      <div class="pane flex" id="paneYaml">
+        <textarea id="yamlEditor" class="yaml-editor" spellcheck="false"
+          placeholder="Raw YAML. Switch to the Form tab for guided editing."></textarea>
+      </div>
+
+      <div class="resize-handle"></div>
+
+      <!-- Results -->
+      <div class="results-pane">
+        <div class="tabs results-tabs">
+          <div class="tab active" data-restab="log">Log</div>
+          <div class="tab"         data-restab="summary">Summary</div>
+          <div class="tab"         data-restab="entities">Canonical entities <span class="count" id="cntEntities"></span></div>
+          <div class="tab"         data-restab="failures">Failures <span class="count" id="cntFailures"></span></div>
+          <div class="tab"         data-restab="analysis">Analysis</div>
+          <div class="tab"         data-restab="json">JSON</div>
+        </div>
+        <div class="results-body log active" id="resLog">
+          <div class="empty" style="color: #9aa">Click Run to stream pipeline logs here.</div>
+        </div>
+        <div class="results-body" id="resSummary" style="display: none">
+          <div class="empty">No run yet.</div>
+        </div>
+        <div class="results-body" id="resEntities" style="display: none">
+          <div class="empty">No run yet.</div>
+        </div>
+        <div class="results-body" id="resFailures" style="display: none">
+          <div class="empty">No run yet.</div>
+        </div>
+        <div class="results-body analysis" id="resAnalysis" style="display: none">
+          <div class="empty" id="analysisEmpty">Run a fixture, then click <strong>Analyse</strong> to generate a Markdown prompt to paste into Claude Code.</div>
+          <div id="analysisLoaded" style="display: none; flex: 1; flex-direction: column; min-height: 0;">
+            <div class="analysis-head">
+              <span class="hint">Paste this into a Claude Code session running in the corp-extractor repo.</span>
+              <button id="copyAnalysisBtn">Copy to clipboard</button>
+              <button id="refreshAnalysisBtn" title="Re-fetch from the latest cached run">Refresh</button>
+            </div>
+            <textarea id="analysisText" readonly spellcheck="false"></textarea>
+          </div>
+        </div>
+        <div class="results-body json" id="resJson" style="display: none">
+          <div class="empty" id="jsonEmpty">No run yet.</div>
+          <div id="jsonLoaded" style="display: none; flex: 1; flex-direction: column; min-height: 0;">
+            <div class="json-head">
+              <span class="hint">Full RunResult JSON. Click any line to expand/collapse.</span>
+              <button id="copyJsonBtn">Copy JSON</button>
+            </div>
+            <div class="json-body" id="jsonBody"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+<script>
+const $ = (sel) => document.querySelector(sel);
+const list = $("#list");
+const yamlEditor = $("#yamlEditor");
+const statusEl = $("#status");
+const currentName = $("#currentName");
+const saveBtn = $("#saveBtn");
+const runBtn = $("#runBtn");
+const analyseBtn = $("#analyseBtn");
+const deleteBtn = $("#deleteBtn");
+const newName = $("#newName");
+const createBtn = $("#createBtn");
+const health = $("#health");
+
+let lastResult = null;          // most recent RunResult for the active fixture (this session)
+let hasCachedRun = false;       // whether the server has a cached run for the active fixture
+
+const fDescription = $("#fDescription");
+const fText = $("#fText");
+const fMinStatements = $("#fMinStatements");
+const entitiesList = $("#entitiesList");
+const parseErr = $("#parseErr");
+
+const resLog = $("#resLog");
+const resSummary = $("#resSummary");
+const resEntities = $("#resEntities");
+const resFailures = $("#resFailures");
+const cntEntities = $("#cntEntities");
+const cntFailures = $("#cntFailures");
+
+let active = null;       // active fixture name
+let dirty = false;       // unsaved changes
+let editorTab = "form";  // "form" | "yaml"
+let resultsTab = "log";  // "log" | "summary" | "entities" | "failures"
+let currentEventSource = null;
+let logAutoscroll = true;
+
+// --- helpers ----------------------------------------------------------------
+
+function setStatus(state, text) {
+  statusEl.className = "badge " + (state || "");
+  statusEl.textContent = text || "";
+}
+
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json()).detail || detail; } catch {}
+    throw new Error(detail);
+  }
+  const ct = res.headers.get("content-type") || "";
+  return ct.includes("application/json") ? res.json() : res.text();
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+
+function markDirty() {
+  if (!active) return;
+  dirty = true;
+  saveBtn.disabled = false;
+  setStatus("", "modified");
+}
+
+async function refreshHealth() {
+  try {
+    const h = await api("/api/health");
+    const parts = [`${h.fixtures_count} fixtures`];
+    if (h.pipeline_loaded) parts.push("pipeline: loaded");
+    else if (h.pipeline_loading) parts.push("pipeline: loading…");
+    else parts.push("pipeline: not loaded");
+    if (h.run_in_progress) parts.push("RUN IN PROGRESS");
+    if (h.pipeline_error) parts.push("error: " + h.pipeline_error);
+    health.textContent = parts.join("  ·  ");
+    // Update analyse button state based on whether the server has a cached run for the active fixture.
+    if (active && Array.isArray(h.fixtures_with_cached_run)) {
+      hasCachedRun = h.fixtures_with_cached_run.includes(active);
+      analyseBtn.disabled = !hasCachedRun;
+      analyseBtn.title = hasCachedRun
+        ? "Generate a Markdown prompt to paste into Claude Code"
+        : "Run the fixture first";
+    }
+  } catch (e) {
+    health.textContent = "health check failed: " + e.message;
+  }
+}
+
+async function loadList(selectAfter) {
+  try {
+    const items = await api("/api/fixtures");
+    if (!items.length) {
+      list.innerHTML = '<li class="empty">No fixtures yet.</li>';
+      return;
+    }
+    list.innerHTML = "";
+    for (const it of items) {
+      const li = document.createElement("li");
+      li.dataset.name = it.name;
+      li.className = (it.name === active) ? "active" : "";
+      if ((it.description || "").startsWith("(invalid YAML:")) li.classList.add("invalid");
+      li.innerHTML =
+        `<div>${escapeHtml(it.name)}</div>` +
+        `<span class="meta">${it.entity_rules} rule${it.entity_rules === 1 ? "" : "s"} · min stmts ${it.min_statements}</span>`;
+      li.onclick = () => pick(it.name);
+      list.appendChild(li);
+    }
+    if (selectAfter && items.find((i) => i.name === selectAfter)) {
+      pick(selectAfter);
+    }
+  } catch (e) {
+    list.innerHTML = `<li class="empty">Load failed: ${escapeHtml(e.message)}</li>`;
+  }
+}
+
+// --- entity rows ------------------------------------------------------------
+
+function renderEntityRow(entity) {
+  const card = document.createElement("div");
+  card.className = "entity-card";
+  card.innerHTML = `
+    <div class="ec-head">
+      <input class="ec-text fld-text" type="text" placeholder="Surface text (e.g. &quot;Mary Barra&quot;)" />
+      <button class="ec-del danger" title="Remove this expectation">remove</button>
+    </div>
+    <div class="ec-grid">
+      <label class="check"><input class="fld-must-resolve" type="checkbox" /> must_resolve (any canonical_id non-null)</label>
+      <label class="regex">canonical_id_matches
+        <input class="fld-id-match" type="text" placeholder="^wikidata:Q" />
+      </label>
+      <label class="regex">canonical_name_matches
+        <input class="fld-name-match" type="text" placeholder="(?i)apple" />
+      </label>
+      <label class="regex">canonical_id_must_not_match
+        <input class="fld-id-not"   type="text" placeholder="^UK-CH:" />
+      </label>
+      <label class="regex">canonical_name_must_not_match
+        <input class="fld-name-not" type="text" placeholder="(?i)evil corp" />
+      </label>
+      <label class="regex reason">reason / note (shown on failure)
+        <input class="fld-reason"   type="text" placeholder="Why this rule exists" />
+      </label>
+    </div>
+  `;
+  // Populate
+  card.querySelector(".fld-text").value = entity.text || "";
+  card.querySelector(".fld-must-resolve").checked = !!entity.must_resolve;
+  card.querySelector(".fld-id-match").value = entity.canonical_id_matches || "";
+  card.querySelector(".fld-name-match").value = entity.canonical_name_matches || "";
+  card.querySelector(".fld-id-not").value = entity.canonical_id_must_not_match || "";
+  card.querySelector(".fld-name-not").value = entity.canonical_name_must_not_match || "";
+  card.querySelector(".fld-reason").value = entity.reason || "";
+
+  card.querySelector(".ec-del").onclick = () => { card.remove(); markDirty(); };
+  card.querySelectorAll("input").forEach((el) => el.addEventListener("input", markDirty));
+  card.querySelector(".fld-must-resolve").addEventListener("change", markDirty);
+  return card;
+}
+
+function readEntityRow(card) {
+  const v = (sel) => card.querySelector(sel).value.trim();
+  const checked = (sel) => card.querySelector(sel).checked;
+  const e = { text: v(".fld-text") };
+  if (checked(".fld-must-resolve")) e.must_resolve = true;
+  if (v(".fld-id-match"))   e.canonical_id_matches = v(".fld-id-match");
+  if (v(".fld-name-match")) e.canonical_name_matches = v(".fld-name-match");
+  if (v(".fld-id-not"))     e.canonical_id_must_not_match = v(".fld-id-not");
+  if (v(".fld-name-not"))   e.canonical_name_must_not_match = v(".fld-name-not");
+  if (v(".fld-reason"))     e.reason = v(".fld-reason");
+  return e;
+}
+
+function populateForm(parsed) {
+  fDescription.value = parsed.description || "";
+  fText.value = parsed.text || "";
+  fMinStatements.value = parsed.expect?.min_statements ?? 0;
+  entitiesList.innerHTML = "";
+  for (const e of parsed.expect?.entities || []) {
+    entitiesList.appendChild(renderEntityRow(e));
+  }
+  parseErr.textContent = "";
+  enableFormFields(true);
+}
+
+function readForm() {
+  const entities = Array.from(entitiesList.querySelectorAll(".entity-card")).map(readEntityRow);
+  const obj = {
+    name: active,
+    text: fText.value,
+    expect: {
+      min_statements: parseInt(fMinStatements.value, 10) || 0,
+      entities,
+    },
+  };
+  if (fDescription.value.trim()) obj.description = fDescription.value;
+  return obj;
+}
+
+function enableFormFields(enabled) {
+  [fDescription, fText, fMinStatements].forEach((el) => { el.disabled = !enabled; });
+  entitiesList.querySelectorAll("input, button").forEach((el) => { el.disabled = !enabled; });
+  $("#addEntityBtn").disabled = !enabled;
+}
+
+// --- tab switching ----------------------------------------------------------
+
+document.querySelectorAll(".editor-tabs .tab").forEach((tab) => {
+  tab.onclick = async () => {
+    const target = tab.dataset.edtab;
+    if (target === editorTab) return;
+    if (target === "yaml") {
+      // Form -> YAML: render form via server.
+      try {
+        const r = await api("/api/fixtures/render-yaml", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(readForm()),
+        });
+        yamlEditor.value = r.yaml_text;
+        parseErr.textContent = "";
+      } catch (e) {
+        parseErr.textContent = "Cannot render form to YAML: " + e.message;
+        return;
+      }
+    } else {
+      // YAML -> Form: parse via server.
+      try {
+        const parsed = await api("/api/fixtures/parse-yaml", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ yaml_text: yamlEditor.value }),
+        });
+        populateForm(parsed);
+      } catch (e) {
+        parseErr.textContent = "Cannot parse YAML into form: " + e.message;
+        return;
+      }
+    }
+    editorTab = target;
+    document.querySelectorAll(".editor-tabs .tab").forEach((t) => {
+      t.classList.toggle("active", t.dataset.edtab === target);
+    });
+    document.querySelectorAll(".editor .pane").forEach((p) => {
+      const isActive = p.id === (target === "yaml" ? "paneYaml" : "paneForm");
+      p.classList.toggle("active", isActive);
+    });
+  };
+});
+
+document.querySelectorAll(".results-tabs .tab").forEach((tab) => {
+  tab.onclick = () => {
+    const target = tab.dataset.restab;
+    resultsTab = target;
+    document.querySelectorAll(".results-tabs .tab").forEach((t) => {
+      t.classList.toggle("active", t.dataset.restab === target);
+    });
+    const panes = [
+      ["log", resLog],
+      ["summary", resSummary],
+      ["entities", resEntities],
+      ["failures", resFailures],
+      ["analysis", $("#resAnalysis")],
+      ["json", $("#resJson")],
+    ];
+    panes.forEach(([k, el]) => {
+      const show = (k === target);
+      // Analysis and JSON panes use flex; the rest use block.
+      el.style.display = show ? (k === "analysis" || k === "json" ? "flex" : "") : "none";
+      el.classList.toggle("active", show);
+    });
+  };
+});
+
+function focusResultsTab(target) {
+  const tab = document.querySelector(`.results-tabs .tab[data-restab="${target}"]`);
+  if (tab) tab.click();
+}
+
+// --- pick / save / delete / create / run ------------------------------------
+
+async function pick(name) {
+  if (dirty && !confirm("Discard unsaved changes?")) return;
+  try {
+    const fx = await api("/api/fixtures/" + encodeURIComponent(name));
+    active = name;
+    currentName.textContent = name;
+    currentName.classList.remove("muted");
+    yamlEditor.value = fx.yaml_text;
+    // Try to populate form from parsed.
+    try {
+      const parsed = await api("/api/fixtures/" + encodeURIComponent(name) + "/parsed");
+      populateForm(parsed);
+    } catch (e) {
+      parseErr.textContent = "YAML invalid; only YAML tab is usable: " + e.message;
+      enableFormFields(false);
+    }
+    dirty = false;
+    saveBtn.disabled = true;
+    runBtn.disabled = false;
+    deleteBtn.disabled = false;
+    analyseBtn.disabled = true;        // will be re-enabled after a run / by refreshHealth if cached
+    setStatus("", "");
+    resetResults();
+    document.querySelectorAll("#list li").forEach((li) => {
+      li.classList.toggle("active", li.dataset.name === name);
+    });
+    refreshHealth();  // detect whether a cached run already exists for this fixture
+  } catch (e) {
+    alert("Load fixture failed: " + e.message);
+  }
+}
+
+saveBtn.onclick = async () => {
+  if (!active) return;
+  saveBtn.disabled = true;
+  try {
+    if (editorTab === "form") {
+      // Save via /parsed; server writes well-formatted YAML.
+      const obj = readForm();
+      const r = await api("/api/fixtures/" + encodeURIComponent(active) + "/parsed", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(obj),
+      });
+      if (r.yaml_text) yamlEditor.value = r.yaml_text; // keep YAML tab in sync
+    } else {
+      await api("/api/fixtures/" + encodeURIComponent(active), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: active, yaml_text: yamlEditor.value }),
+      });
+      // Also resync the form from the new YAML so a switch back doesn't drop data.
+      try {
+        const parsed = await api("/api/fixtures/parse-yaml", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ yaml_text: yamlEditor.value }),
+        });
+        populateForm(parsed);
+      } catch (e) { /* leave form alone if parse fails */ }
+    }
+    dirty = false;
+    setStatus("saved", "saved");
+    setTimeout(() => setStatus("", ""), 1200);
+    loadList(active);
+  } catch (e) {
+    alert("Save failed: " + e.message);
+    saveBtn.disabled = false;
+  }
+};
+
+deleteBtn.onclick = async () => {
+  if (!active) return;
+  if (!confirm(`Delete fixture "${active}"? This removes the YAML file.`)) return;
+  try {
+    await api("/api/fixtures/" + encodeURIComponent(active), { method: "DELETE" });
+    active = null;
+    currentName.textContent = "— pick a fixture —";
+    currentName.classList.add("muted");
+    yamlEditor.value = "";
+    populateForm({ text: "", expect: { entities: [] } });
+    enableFormFields(false);
+    saveBtn.disabled = true; runBtn.disabled = true; deleteBtn.disabled = true; analyseBtn.disabled = true;
+    setStatus("", "");
+    resetResults();
+    loadList();
+  } catch (e) {
+    alert("Delete failed: " + e.message);
+  }
+};
+
+createBtn.onclick = async () => {
+  const name = newName.value.trim();
+  if (!name) { newName.focus(); return; }
+  try {
+    await api("/api/fixtures", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    newName.value = "";
+    await loadList(name);
+  } catch (e) {
+    alert("Create failed: " + e.message);
+  }
+};
+
+$("#addEntityBtn").onclick = () => {
+  const card = renderEntityRow({});
+  entitiesList.appendChild(card);
+  card.querySelector(".fld-text").focus();
+  markDirty();
+};
+
+newName.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") createBtn.onclick();
+});
+fDescription.addEventListener("input", markDirty);
+fText.addEventListener("input", markDirty);
+fMinStatements.addEventListener("input", markDirty);
+yamlEditor.addEventListener("input", markDirty);
+
+// --- run + streaming --------------------------------------------------------
+
+function resetResults() {
+  resLog.innerHTML = '<div class="empty" style="color: #9aa">Click Run to stream pipeline logs here.</div>';
+  resSummary.innerHTML = '<div class="empty">No run yet.</div>';
+  resEntities.innerHTML = '<div class="empty">No run yet.</div>';
+  resFailures.innerHTML = '<div class="empty">No run yet.</div>';
+  cntEntities.textContent = "";
+  cntFailures.textContent = "";
+  // Analysis pane back to empty state.
+  $("#analysisLoaded").style.display = "none";
+  $("#analysisEmpty").style.display = "";
+  $("#analysisText").value = "";
+  // JSON pane back to empty state.
+  $("#jsonLoaded").style.display = "none";
+  $("#jsonEmpty").style.display = "";
+  $("#jsonBody").innerHTML = "";
+  lastResult = null;
+}
+
+function clearLog() {
+  resLog.innerHTML = "";
+  logAutoscroll = true;
+}
+
+function appendLog(record) {
+  const row = document.createElement("div");
+  row.className = "log-row";
+  const ts = new Date(record.ts * 1000);
+  const hh = String(ts.getHours()).padStart(2, "0");
+  const mm = String(ts.getMinutes()).padStart(2, "0");
+  const ss = String(ts.getSeconds()).padStart(2, "0");
+  const loggerShort = (record.logger || "").split(".").slice(-2).join(".");
+  row.innerHTML =
+    `<span class="ts">${hh}:${mm}:${ss}</span>` +
+    `<span class="lv ${record.level}">${record.level}</span>` +
+    `<span class="msg"><span class="logger">${escapeHtml(loggerShort)}</span>${escapeHtml(record.message || "")}</span>`;
+  resLog.appendChild(row);
+
+  // Cap DOM nodes to ~2000 rows.
+  while (resLog.childElementCount > 2000) resLog.firstElementChild.remove();
+
+  if (logAutoscroll) resLog.scrollTop = resLog.scrollHeight;
+}
+
+resLog.addEventListener("scroll", () => {
+  const atBottom = resLog.scrollTop + resLog.clientHeight >= resLog.scrollHeight - 8;
+  logAutoscroll = atBottom;
+});
+
+runBtn.onclick = async () => {
+  if (!active) return;
+  if (dirty) {
+    if (confirm("Save before running?")) {
+      await saveBtn.onclick();
+    } else {
+      return;
+    }
+  }
+  if (currentEventSource) { currentEventSource.close(); currentEventSource = null; }
+  runBtn.disabled = true; deleteBtn.disabled = true; saveBtn.disabled = true; analyseBtn.disabled = true;
+  setStatus("running", "running…");
+  clearLog();
+  focusResultsTab("log");
+  refreshHealth();
+
+  const level = ($("#logLevel") || {}).value || "INFO";
+  const es = new EventSource("/api/fixtures/" + encodeURIComponent(active) + "/run-stream?level=" + encodeURIComponent(level));
+  currentEventSource = es;
+
+  es.addEventListener("hello", () => { /* warm-up */ });
+  es.addEventListener("log",   (e) => { try { appendLog(JSON.parse(e.data)); } catch {} });
+  es.addEventListener("done",  (e) => {
+    try {
+      const r = JSON.parse(e.data);
+      lastResult = r;
+      setStatus(r.status, `${r.status} · ${r.duration_seconds.toFixed(1)} s`);
+      renderResults(r);
+      renderJsonPane(r);
+      // Auto-focus the most useful tab.
+      focusResultsTab(r.status === "passed" ? "entities" : "summary");
+    } catch (err) {
+      setStatus("error", "error");
+    } finally {
+      es.close();
+      currentEventSource = null;
+      runBtn.disabled = false; deleteBtn.disabled = false;
+      saveBtn.disabled = !dirty;
+      // The server only knows about cached runs after refresh; manually flip the analyse state.
+      hasCachedRun = true;
+      analyseBtn.disabled = false;
+      analyseBtn.title = "Generate a Markdown prompt to paste into Claude Code";
+      refreshHealth();
+    }
+  });
+  es.addEventListener("error", (e) => {
+    // EventSource fires generic 'error' events on disconnect as well as on our 'error' event name.
+    if (e.data) {
+      try {
+        const r = JSON.parse(e.data);
+        setStatus("error", "error");
+        resSummary.innerHTML =
+          `<section><h2>Error</h2><div style="color: var(--bad)">${escapeHtml(r.error || "(unknown)")}</div>` +
+          (r.traceback ? `<pre class="traceback">${escapeHtml(r.traceback)}</pre>` : "") +
+          `</section>`;
+        focusResultsTab("summary");
+      } catch {}
+    }
+    // If the stream simply ended, we already handled done. If it died, mark error.
+    if (es.readyState === EventSource.CLOSED && currentEventSource === es) {
+      currentEventSource = null;
+      runBtn.disabled = false; deleteBtn.disabled = false;
+      saveBtn.disabled = !dirty;
+      if (statusEl.classList.contains("running")) {
+        setStatus("error", "stream closed");
+      }
+      refreshHealth();
+    }
+  });
+};
+
+function renderResults(r) {
+  // Summary
+  const summaryParts = [];
+  summaryParts.push(`<section><h2>Summary</h2>`);
+  summaryParts.push(`<div><strong>${r.status.toUpperCase()}</strong> in ${r.duration_seconds.toFixed(2)} s</div>`);
+  summaryParts.push(`<div>${r.statements_count} labeled statements · ${r.canonical_entities.length} canonical entities · ${r.failures.length} rule failure${r.failures.length === 1 ? "" : "s"}</div>`);
+  if (r.error) {
+    summaryParts.push(`<div style="margin-top:8px; color: var(--bad)"><strong>Error:</strong> ${escapeHtml(r.error)}</div>`);
+    if (r.error_traceback) summaryParts.push(`<pre class="traceback">${escapeHtml(r.error_traceback)}</pre>`);
+  }
+  summaryParts.push(`</section>`);
+  resSummary.innerHTML = summaryParts.join("");
+
+  // Failures
+  cntFailures.textContent = r.failures.length ? `(${r.failures.length})` : "";
+  if (r.failures && r.failures.length) {
+    const html = ['<h2>Rule failures</h2><ul class="failures">'];
+    for (const f of r.failures) html.push(`<li>${escapeHtml(f)}</li>`);
+    html.push("</ul>");
+    resFailures.innerHTML = html.join("");
+  } else {
+    resFailures.innerHTML = '<div class="empty">All rules passed.</div>';
+  }
+
+  // Canonical entities
+  cntEntities.textContent = r.canonical_entities.length ? `(${r.canonical_entities.length})` : "";
+  if (r.canonical_entities && r.canonical_entities.length) {
+    const parts = [`<h2>Canonical entities</h2><table class="entities">`];
+    parts.push(`<thead><tr><th>text</th><th>canonical_id</th><th>canonical_name</th><th>method</th><th>conf</th></tr></thead><tbody>`);
+    for (const e of r.canonical_entities) {
+      parts.push(
+        `<tr>` +
+        `<td>${escapeHtml(e.text)}</td>` +
+        `<td class="${e.canonical_id ? "" : "none"}">${escapeHtml(e.canonical_id || "—")}</td>` +
+        `<td class="${e.canonical_name ? "" : "none"}">${escapeHtml(e.canonical_name || "—")}</td>` +
+        `<td class="${e.match_method ? "" : "none"}">${escapeHtml(e.match_method || "—")}</td>` +
+        `<td class="${e.match_confidence != null ? "" : "none"}">${e.match_confidence != null ? e.match_confidence.toFixed(2) : "—"}</td>` +
+        `</tr>`
+      );
+    }
+    parts.push(`</tbody></table>`);
+    resEntities.innerHTML = parts.join("");
+  } else {
+    resEntities.innerHTML = '<div class="empty">No canonical entities.</div>';
+  }
+}
+
+// --- resize -----------------------------------------------------------------
+
+// --- JSON renderer ----------------------------------------------------------
+
+const JSON_COLLAPSE_BY_DEFAULT = new Set(["canonical_entities", "statements", "failures"]);
+
+function renderJsonPane(obj) {
+  const body = $("#jsonBody");
+  body.innerHTML = "";
+  body.appendChild(renderJsonNode(obj, null, 0, true));
+  $("#jsonEmpty").style.display = "none";
+  $("#jsonLoaded").style.display = "flex";
+}
+
+function renderJsonNode(value, keyName, depth, isRoot) {
+  if (depth > 20) {
+    const span = document.createElement("span");
+    span.className = "j-summary";
+    span.textContent = "[…]";
+    return span;
+  }
+  if (value === null) return jSpan("j-null", "null");
+  if (typeof value === "boolean") return jSpan("j-bool", String(value));
+  if (typeof value === "number") return jSpan("j-number", String(value));
+  if (typeof value === "string") return jSpan("j-string", JSON.stringify(value));
+  if (Array.isArray(value)) return renderJsonArray(value, keyName, depth, isRoot);
+  if (typeof value === "object") return renderJsonObject(value, keyName, depth, isRoot);
+  return jSpan("j-summary", String(value));
+}
+
+function renderJsonArray(arr, keyName, depth, isRoot) {
+  const details = document.createElement("details");
+  const collapse = !isRoot && keyName && JSON_COLLAPSE_BY_DEFAULT.has(keyName);
+  if (!collapse) details.open = true;
+  const summary = document.createElement("summary");
+  summary.innerHTML =
+    `<span class="j-punct">[</span>` +
+    `<span class="j-summary"> ${arr.length} ${arr.length === 1 ? "item" : "items"} </span>` +
+    `<span class="j-punct">]</span>`;
+  details.appendChild(summary);
+  const indent = document.createElement("div");
+  indent.className = "indent";
+  arr.forEach((item, idx) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.appendChild(renderJsonNode(item, null, depth + 1, false));
+    if (idx < arr.length - 1) row.appendChild(jSpan("j-punct", ","));
+    indent.appendChild(row);
+  });
+  details.appendChild(indent);
+  return details;
+}
+
+function renderJsonObject(obj, keyName, depth, isRoot) {
+  const keys = Object.keys(obj);
+  const details = document.createElement("details");
+  const collapse = !isRoot && keyName && JSON_COLLAPSE_BY_DEFAULT.has(keyName);
+  if (!collapse) details.open = true;
+  const summary = document.createElement("summary");
+  summary.innerHTML =
+    `<span class="j-punct">{</span>` +
+    `<span class="j-summary"> ${keys.length} ${keys.length === 1 ? "key" : "keys"} </span>` +
+    `<span class="j-punct">}</span>`;
+  details.appendChild(summary);
+  const indent = document.createElement("div");
+  indent.className = "indent";
+  keys.forEach((k, idx) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    const keySpan = document.createElement("span");
+    keySpan.className = "j-key";
+    keySpan.textContent = JSON.stringify(k);
+    row.appendChild(keySpan);
+    row.appendChild(jSpan("j-punct", ": "));
+    row.appendChild(renderJsonNode(obj[k], k, depth + 1, false));
+    if (idx < keys.length - 1) row.appendChild(jSpan("j-punct", ","));
+    indent.appendChild(row);
+  });
+  details.appendChild(indent);
+  return details;
+}
+
+function jSpan(cls, text) {
+  const s = document.createElement("span");
+  s.className = cls;
+  s.textContent = text;
+  return s;
+}
+
+$("#copyJsonBtn").onclick = async () => {
+  if (!lastResult) return;
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(lastResult, null, 2));
+    flashButton($("#copyJsonBtn"), "Copied!");
+  } catch (e) {
+    alert("Copy failed: " + e.message);
+  }
+};
+
+// --- Analyse pane -----------------------------------------------------------
+
+async function loadAnalysisPrompt() {
+  if (!active) return;
+  try {
+    const r = await api("/api/fixtures/" + encodeURIComponent(active) + "/analyse-prompt");
+    $("#analysisText").value = r.prompt || "";
+    $("#analysisEmpty").style.display = "none";
+    $("#analysisLoaded").style.display = "flex";
+  } catch (e) {
+    alert("Analyse failed: " + e.message);
+  }
+}
+
+analyseBtn.onclick = async () => {
+  focusResultsTab("analysis");
+  await loadAnalysisPrompt();
+};
+
+$("#copyAnalysisBtn").onclick = async () => {
+  const text = $("#analysisText").value;
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    flashButton($("#copyAnalysisBtn"), "Copied!");
+  } catch (e) {
+    alert("Copy failed: " + e.message);
+  }
+};
+
+$("#refreshAnalysisBtn").onclick = () => loadAnalysisPrompt();
+
+function flashButton(btn, msg) {
+  const prev = btn.textContent;
+  btn.textContent = msg;
+  btn.disabled = true;
+  setTimeout(() => { btn.textContent = prev; btn.disabled = false; }, 900);
+}
+
+(function setupResize() {
+  const handle = document.querySelector(".resize-handle");
+  const section = document.querySelector("section.editor");
+  let dragging = false; let startY = 0; let startEditorH = 0;
+  const editorPane = () => document.querySelector(".pane.active");
+  handle.addEventListener("mousedown", (e) => {
+    dragging = true; startY = e.clientY;
+    startEditorH = editorPane().getBoundingClientRect().height;
+    document.body.style.cursor = "row-resize"; e.preventDefault();
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    const dy = e.clientY - startY;
+    const newH = Math.max(160, startEditorH + dy);
+    section.style.gridTemplateRows = `auto auto ${newH}px 5px 1fr`;
+  });
+  document.addEventListener("mouseup", () => {
+    dragging = false; document.body.style.cursor = "";
+  });
+})();
+
+// --- init -------------------------------------------------------------------
+
+window.addEventListener("beforeunload", (e) => {
+  if (dirty) { e.preventDefault(); e.returnValue = ""; }
+});
+
+(async () => {
+  await refreshHealth();
+  await loadList();
+})();
+</script>
+</body>
+</html>
