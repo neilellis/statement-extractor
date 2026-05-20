@@ -54,6 +54,59 @@ Respond with ONLY the number of the best match (1, 2, 3, etc.) or "NONE".
 """
 
 
+# Deterministic gate for "<COMPANY> career"-style phrases. The LLM prompt asks it to
+# reject these (see rule 2 in COMPANY_MATCH_PROMPT) but small models like Gemma-3-12B
+# don't reliably follow that rule, so we add a belt-and-braces check before the LLM
+# is even consulted. These suffixes mark phrases that describe an association with a
+# company rather than the company itself: "NBA career" is not the NBA, "Google
+# employee" is not Google. Singular/plural are both covered by stripping a trailing
+# "s" before lookup.
+_ASSOCIATIONAL_SUFFIXES: frozenset[str] = frozenset(
+    {
+        "career",
+        "season",
+        "era",
+        "history",
+        "tenure",
+        "experience",
+        "journey",
+        "legacy",
+        "story",
+        "saga",
+        "lifetime",
+        "player",
+        "employee",
+        "worker",
+        "executive",
+        "officer",
+        "fan",
+        "customer",
+        "shareholder",
+        "investor",
+        "owner",
+        "founder",
+        "alumnus",
+        "alumni",
+        "alumna",
+        "alumnae",
+        "alum",
+        "graduate",
+        "veteran",
+    }
+)
+
+
+def _is_associational_phrase(name: str) -> bool:
+    """Return True if ``name`` looks like '<COMPANY> career' / 'X employee' / etc."""
+    tokens = name.strip().split()
+    if len(tokens) < 2:
+        return False
+    last = tokens[-1].lower().rstrip(".").rstrip(",")
+    if last.endswith("s") and len(last) > 1:
+        last = last[:-1]
+    return last in _ASSOCIATIONAL_SUFFIXES
+
+
 def _sentence_around_span(text: str, span: tuple[int, int], max_chars: int = 400) -> str:
     """Slice ``text`` outward from ``span`` to nearest sentence boundary, capped at ``max_chars``."""
     start, end = span
@@ -290,6 +343,17 @@ class EmbeddingCompanyQualifier(BaseQualifierPlugin):
         match if its similarity is high enough.
         """
         if not candidates:
+            return None
+
+        # Deterministic short-circuit: "<COMPANY> career" / "X employee" / etc. are
+        # not companies — they describe a relationship with a company. Reject before
+        # the LLM is consulted, both to save a token and because Gemma-3-12B doesn't
+        # reliably follow the corresponding rule in COMPANY_MATCH_PROMPT.
+        if _is_associational_phrase(entity.text):
+            logger.info(
+                f"    '{entity.text}' looks like an associational phrase "
+                f"('<company> career' / 'X employee' etc.); rejecting without LLM consultation"
+            )
             return None
 
         # LLM is the arbiter when confirmation is enabled.

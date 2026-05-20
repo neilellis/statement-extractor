@@ -145,6 +145,61 @@ def test_llm_out_of_range_index_fails_closed():
     assert result is None
 
 
+def test_associational_phrase_short_circuits_without_llm():
+    """'<COMPANY> career' / 'X employee' / etc. must be rejected before the LLM is asked.
+
+    Regression for the LeBron run: "NBA career" wrongly canonicalised to the GLEIF
+    LEI of a small French company named "NBA" because Gemma-3-12B didn't follow the
+    COMPANY_MATCH_PROMPT rule that asks it to reject associational phrases.
+    """
+    llm = _FakeLLM(response="1")  # if reached, would pick the record
+    record = _FakeRecord(name="NBA", source="gleif", source_id="9695009MZDH870PE0D75", region="FR")
+    candidates = [(record, 0.85)]
+    qualifier = _make_qualifier(candidates, llm)
+
+    entity = ExtractedEntity(text="NBA career", type=EntityType.ORG)
+    context = PipelineContext(source_text="LeBron James reached a milestone in his NBA career.")
+    result = qualifier.qualify(entity, context)
+
+    assert result is None, "associational phrase must not produce a canonical match"
+    assert len(llm.calls) == 0, "LLM must not be consulted for associational phrases"
+
+
+def test_associational_suffix_variants_all_rejected():
+    """Cover several suffix words + singular/plural to lock the gate in place."""
+    llm = _FakeLLM(response="1")
+    record = _FakeRecord(name="ACME", source="gleif", source_id="111111", region="US")
+    qualifier_factory = lambda: _make_qualifier([(record, 0.85)], _FakeLLM(response="1"))
+
+    for text in [
+        "Apple employee",
+        "Google employees",
+        "Microsoft era",
+        "Tesla seasons",
+        "Amazon executive",
+        "Goldman Sachs alumni",
+    ]:
+        q = qualifier_factory()
+        entity = ExtractedEntity(text=text, type=EntityType.ORG)
+        ctx = PipelineContext(source_text=text + ".")
+        assert q.qualify(entity, ctx) is None, f"expected None for {text!r}"
+
+
+def test_single_word_company_still_resolves():
+    """A bare company name (no associational suffix) must still go through the LLM."""
+    llm = _FakeLLM(response="1")
+    record = _FakeRecord(name="Apple Inc.", source="sec_edgar", source_id="320193", region="US")
+    candidates = [(record, 0.97)]
+    qualifier = _make_qualifier(candidates, llm)
+
+    entity = ExtractedEntity(text="Apple", type=EntityType.ORG)
+    context = PipelineContext(source_text="Apple announced a new iPhone today.")
+    result = qualifier.qualify(entity, context)
+
+    assert result is not None
+    assert len(llm.calls) == 1
+
+
 def test_llm_valid_pick_returns_canonical():
     """A valid in-range LLM pick produces a CanonicalEntity."""
     llm = _FakeLLM(response="1")
