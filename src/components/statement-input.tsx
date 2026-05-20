@@ -26,6 +26,9 @@ interface StatementInputProps {
   onCancel?: () => void;
   isLoading: boolean;
   elapsedSeconds?: number;
+  /** Optional initial textarea content. Used to prefill the demo with a
+   *  default article (LeBron fixture) on first page load. */
+  initialText?: string;
 }
 
 const EXAMPLE_TEXTS = [
@@ -43,9 +46,9 @@ const EXAMPLE_TEXTS = [
   },
 ];
 
-export function StatementInput({ onExtract, onCancel, isLoading, elapsedSeconds = 0 }: StatementInputProps) {
+export function StatementInput({ onExtract, onCancel, isLoading, elapsedSeconds = 0, initialText = '' }: StatementInputProps) {
   const [inputMode, setInputMode] = useState<InputMode>('text');
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initialText);
   const [url, setUrl] = useState('');
   const [file, setFile] = useState<{ name: string; content: string } | null>(null);
   const [isDragging, setIsDragging] = useState(false);

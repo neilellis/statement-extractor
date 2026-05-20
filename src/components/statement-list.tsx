@@ -9,7 +9,6 @@ import {
 } from '@/lib/types';
 import {
   ArrowRight,
-  Quote,
   ThumbsUp,
   Loader2,
   ChevronDown,
@@ -369,11 +368,22 @@ function StatementCard({ statement, index }: { statement: Statement; index: numb
 
   return (
     <div className="editorial-card p-4 space-y-3">
-      {/* Header strip: index on the left, meta (confidence / method) on the right.
-          Kept tiny so the triple grid below is the visual focus. */}
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-bold text-gray-400">#{index + 1}</span>
-        <div className="flex items-center gap-1.5">
+      {/* Header row: index, original source text inline, then meta cluster.
+          Source text lives here (rather than below the grid) so the reader
+          sees the sentence that produced the triple before parsing the
+          extracted spans. */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-2 flex-1 min-w-0">
+          <span className="text-xs font-bold text-gray-400 mt-0.5 flex-shrink-0">
+            #{index + 1}
+          </span>
+          {statement.text && (
+            <p className="text-sm text-gray-600 italic leading-snug min-w-0">
+              &ldquo;{statement.text}&rdquo;
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5 flex-shrink-0 mt-0.5">
           <ConfidenceBadge confidence={statement.confidence} />
           {statement.extractionMethod && <ExtractionMethodBadge method={statement.extractionMethod} />}
         </div>
@@ -395,53 +405,39 @@ function StatementCard({ statement, index }: { statement: Statement; index: numb
         <EntityCell role="object" entity={statement.object} />
       </div>
 
-      {/* Source text */}
-      {statement.text && (
-        <div className="flex items-start gap-2">
-          <Quote className="w-4 h-4 text-gray-300 flex-shrink-0 mt-0.5" />
-          <p className="text-sm text-gray-600 italic leading-relaxed">{statement.text}</p>
-        </div>
-      )}
-
-      {/* Labels + topics */}
+      {/* Labels + topics — full-width footer strip. Negative margins break
+          out of the card's p-4 padding so the strip spans edge-to-edge of
+          the card, separated from the SVO grid by a top border. */}
       {(labelsToShow.length > 0 || taxonomy.length > 0) && (
-        <div className="space-y-1.5">
-          {labelsToShow.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              {labelsToShow.map((label, i) => (
-                <LabelBadge
-                  key={i}
-                  label={label.label_type}
-                  value={label.label_value}
-                  confidence={label.confidence}
-                />
-              ))}
-            </div>
-          )}
-          {taxonomy.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              {visibleTaxonomy.map((t, i) => (
-                <TaxonomyBadge key={i} category={t.category} label={t.label} confidence={t.confidence} />
-              ))}
-              {canExpand && (
-                <button
-                  onClick={() => setShowAll(s => !s)}
-                  className="inline-flex items-center gap-0.5 text-xs text-gray-500 hover:text-gray-700"
-                >
-                  {showAll ? (
-                    <>
-                      <ChevronDown className="w-3 h-3" />
-                      show less
-                    </>
-                  ) : (
-                    <>
-                      <ChevronRight className="w-3 h-3" />
-                      +{hiddenTaxonomyCount} more
-                    </>
-                  )}
-                </button>
+        <div className="-mx-4 -mb-4 px-4 py-2.5 border-t border-gray-100 bg-gray-50/60 flex flex-wrap items-center gap-2">
+          {labelsToShow.map((label, i) => (
+            <LabelBadge
+              key={`l-${i}`}
+              label={label.label_type}
+              value={label.label_value}
+              confidence={label.confidence}
+            />
+          ))}
+          {visibleTaxonomy.map((t, i) => (
+            <TaxonomyBadge key={`t-${i}`} category={t.category} label={t.label} confidence={t.confidence} />
+          ))}
+          {canExpand && (
+            <button
+              onClick={() => setShowAll(s => !s)}
+              className="inline-flex items-center gap-0.5 text-xs text-gray-500 hover:text-gray-700"
+            >
+              {showAll ? (
+                <>
+                  <ChevronDown className="w-3 h-3" />
+                  show less
+                </>
+              ) : (
+                <>
+                  <ChevronRight className="w-3 h-3" />
+                  +{hiddenTaxonomyCount} more
+                </>
               )}
-            </div>
+            </button>
           )}
         </div>
       )}

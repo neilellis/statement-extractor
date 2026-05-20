@@ -5,16 +5,16 @@ import { Header } from '@/components/header';
 import { Footer } from '@/components/footer';
 import { StatementInput, ExtractionInput } from '@/components/statement-input';
 import { StatementList } from '@/components/statement-list';
-import { StatementEditor } from '@/components/statement-editor';
 import { RelationshipGraph } from '@/components/relationship-graph';
 import { RateLimitBanner } from '@/components/rate-limit-banner';
 import { QuickStart } from '@/components/documentation';
 import { LLMPrompts } from '@/components/llm-prompts';
 import { Statement, UrlExtractionResult } from '@/lib/types';
 import { getUserUuid } from '@/lib/user-uuid';
+import { LEBRON_DEFAULT_INPUT } from '@/lib/cached-example';
 import { toast } from 'sonner';
 import { ExportFormats } from '@/components/export-formats';
-import { Network, FileText, BookOpen, Bot, Edit3, Eye, Code } from 'lucide-react';
+import { Network, FileText, BookOpen, Bot, Code } from 'lucide-react';
 import { HowItWorks, AboutCorpORate } from '@/components/about-sections';
 import { CanonicalPredicates } from '@/components/canonical-predicates';
 import { StatementTaxonomy } from '@/components/statement-taxonomy';
@@ -75,13 +75,9 @@ async function pollExtractionRun(
 
 export default function Home() {
   const [statements, setStatements] = useState<Statement[]>([]);
-  const [editedStatements, setEditedStatements] = useState<Statement[]>([]);
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isEditMode, setIsEditMode] = useState(false);
-  const [hasChanges, setHasChanges] = useState(false);
   const [rateLimitMessage, setRateLimitMessage] = useState<string | undefined>();
   const [userUuid, setUserUuid] = useState('');
   const [isLiking, setIsLiking] = useState(false);
@@ -114,6 +110,16 @@ export default function Home() {
       setShowWarmUpDialog(true);
     }
   }, [isLoading, elapsedSeconds, warmUpDialogDismissed]);
+
+  // Auto-extract the default LeBron article on first page load. The
+  // /api/extract route hits the 1-week Supabase result cache, so this
+  // becomes a near-instant cache hit after the first run within a week.
+  const autoExtractFiredRef = useRef(false);
+  useEffect(() => {
+    if (autoExtractFiredRef.current) return;
+    autoExtractFiredRef.current = true;
+    handleExtract({ mode: 'text', text: LEBRON_DEFAULT_INPUT });
+  }, []);
 
   const handleExtract = async (input: ExtractionInput) => {
     setIsLoading(true);
@@ -165,9 +171,6 @@ export default function Home() {
 
       const statements = payload.statements || [];
       setStatements(statements);
-      setEditedStatements(JSON.parse(JSON.stringify(statements)));
-      setHasChanges(false);
-      setIsEditMode(false);
 
       if (payload.cached && payload.message) {
         setRateLimitMessage(payload.message);
@@ -209,47 +212,6 @@ export default function Home() {
     pollAbortRef.current?.abort();
   };
 
-  const handleStatementsChange = (newStatements: Statement[]) => {
-    setEditedStatements(newStatements);
-    setHasChanges(JSON.stringify(newStatements) !== JSON.stringify(statements));
-  };
-
-  const handleSubmitCorrection = async () => {
-    if (!inputText) {
-      toast.error('No input text to submit');
-      return;
-    }
-
-    setIsSubmitting(true);
-
-    try {
-      const response = await fetch('/api/corrections', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          inputText,
-          statements: editedStatements,
-          userUuid,
-          source: 'correction',
-        }),
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || 'Failed to submit correction');
-      }
-
-      toast.success('Correction submitted! Thank you for contributing.');
-      setStatements(editedStatements);
-      setHasChanges(false);
-    } catch (error) {
-      console.error('Submit error:', error);
-      toast.error(error instanceof Error ? error.message : 'Failed to submit correction');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   const handleLike = async () => {
     if (!inputText || statements.length === 0) {
       return;
@@ -282,15 +244,6 @@ export default function Home() {
     } finally {
       setIsLiking(false);
     }
-  };
-
-  const toggleEditMode = () => {
-    if (isEditMode) {
-      // Switching to view mode - reset changes if any
-      setEditedStatements(JSON.parse(JSON.stringify(statements)));
-      setHasChanges(false);
-    }
-    setIsEditMode(!isEditMode);
   };
 
   return (
@@ -336,7 +289,13 @@ export default function Home() {
 
             {/* Input Section */}
             <div className="brutal-card p-6 md:p-8">
-              <StatementInput onExtract={handleExtract} onCancel={handleCancelExtraction} isLoading={isLoading} elapsedSeconds={elapsedSeconds} />
+              <StatementInput
+                onExtract={handleExtract}
+                onCancel={handleCancelExtraction}
+                isLoading={isLoading}
+                elapsedSeconds={elapsedSeconds}
+                initialText={LEBRON_DEFAULT_INPUT}
+              />
             </div>
           </div>
         </section>
@@ -384,48 +343,20 @@ export default function Home() {
                   Relationship Graph
                 </button>
               </div>
-              {activeView === 'statements' && statements.length > 0 && (
-                <button
-                  onClick={toggleEditMode}
-                  className="inline-flex items-center gap-2 px-3 py-1.5 text-sm font-semibold text-gray-600 hover:text-black border rounded transition-colors mb-2"
-                >
-                  {isEditMode ? (
-                    <>
-                      <Eye className="w-4 h-4" />
-                      View
-                    </>
-                  ) : (
-                    <>
-                      <Edit3 className="w-4 h-4" />
-                      Correct
-                    </>
-                  )}
-                </button>
-              )}
             </div>
 
             {/* Tab content */}
             {activeView === 'statements' ? (
               <div className="editorial-card p-4 md:p-6 min-h-[400px]">
-                {isEditMode ? (
-                  <StatementEditor
-                    statements={editedStatements}
-                    onChange={handleStatementsChange}
-                    onSubmit={handleSubmitCorrection}
-                    isSubmitting={isSubmitting}
-                    hasChanges={hasChanges}
-                  />
-                ) : (
-                  <StatementList
-                    statements={statements}
-                    onLike={handleLike}
-                    isLiking={isLiking}
-                    hasLiked={hasLiked}
-                  />
-                )}
+                <StatementList
+                  statements={statements}
+                  onLike={handleLike}
+                  isLiking={isLiking}
+                  hasLiked={hasLiked}
+                />
               </div>
             ) : (
-              <RelationshipGraph statements={isEditMode ? editedStatements : statements} />
+              <RelationshipGraph statements={statements} />
             )}
 
             {/* Export Formats */}
@@ -434,7 +365,7 @@ export default function Home() {
                 <Code className="w-5 h-5 text-red-600" />
                 <h2 className="font-bold text-xl">Export</h2>
               </div>
-              <ExportFormats statements={isEditMode ? editedStatements : statements} />
+              <ExportFormats statements={statements} />
             </div>
 
             {/* Canonical Predicates Reference */}
