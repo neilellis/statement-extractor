@@ -44,10 +44,11 @@ Task: Select the candidate that refers to the SAME real-world company as "{query
 
 Rules (apply in order):
 1. Reject (respond "NONE") if "{query_name}" does NOT refer to a company at all. Government policies, programmes, initiatives, acts, bills, strategies, plans, events, products, treaties, and agencies are NOT companies. Trailing words like "Initiative", "Plan", "Programme"/"Program", "Act", "Bill", "Strategy", "Accord", "Treaty", "Agreement", "Summit", "Coalition" are strong signals that the extracted name is NOT a company.
-2. Different organisations that share words are NOT matches. "Electric Future Initiative" is NOT "ELECTRIC FUTURE LIMITED"; "X Inc" is NOT "X Foundation"; "X Limited" is NOT "X Group plc" unless the candidate row says so.
-3. Similar-sounding or similar-spelled names are NOT matches unless they refer to the same legal entity. Minor abbreviations of the SAME company are OK (e.g., "Apple" matches "Apple Inc.").
-4. Consider the REGION and source-text context. Prefer companies from regions consistent with the context.
-5. When in doubt, prefer "NONE" over a wrong match.
+2. Reject if "{query_name}" is a phrase that *describes something associated with a company* rather than the company itself. Patterns like "<COMPANY> career", "<COMPANY> season", "<COMPANY> era", "<COMPANY> history", "<COMPANY> tenure", "<COMPANY> experience", "<COMPANY> journey", "<COMPANY> legacy", "<COMPANY> player", "<COMPANY> employee" refer to a person's relationship with the company, not the company. For example: "NBA career" is NOT the NBA, "Google employee" is NOT Google, "Microsoft era" is NOT Microsoft.
+3. Different organisations that share words are NOT matches. "Electric Future Initiative" is NOT "ELECTRIC FUTURE LIMITED"; "X Inc" is NOT "X Foundation"; "X Limited" is NOT "X Group plc" unless the candidate row says so.
+4. Similar-sounding or similar-spelled names are NOT matches unless they refer to the same legal entity. Minor abbreviations of the SAME company are OK (e.g., "Apple" matches "Apple Inc.").
+5. Consider the REGION and source-text context. Prefer companies from regions consistent with the context.
+6. When in doubt, prefer "NONE" over a wrong match.
 
 Respond with ONLY the number of the best match (1, 2, 3, etc.) or "NONE".
 """
