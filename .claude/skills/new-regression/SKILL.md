@@ -54,4 +54,7 @@ rm "$tmp"
    cd statement-extractor-lib
    uv run pytest tests/test_regression_fixtures.py -v -m slow -k "<slug>"
    ```
-   The fixture is auto-discovered, so no registration step is needed. Report the result to the user.
+   The fixture is auto-discovered, so no registration step is needed. Report the 
+    result to the user.
+
+   If the new test does not pass go back to step 1.

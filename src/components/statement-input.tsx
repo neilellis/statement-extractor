@@ -26,8 +26,8 @@ interface StatementInputProps {
   onCancel?: () => void;
   isLoading: boolean;
   elapsedSeconds?: number;
-  /** Optional initial textarea content. Used to prefill the demo with a
-   *  default article (LeBron fixture) on first page load. */
+  /** Optional initial textarea content. Used to prefill the demo with the
+   *  default article on first page load. */
   initialText?: string;
 }
 

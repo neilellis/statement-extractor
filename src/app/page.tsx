@@ -11,7 +11,7 @@ import { QuickStart } from '@/components/documentation';
 import { LLMPrompts } from '@/components/llm-prompts';
 import { Statement, UrlExtractionResult } from '@/lib/types';
 import { getUserUuid } from '@/lib/user-uuid';
-import { LEBRON_DEFAULT_INPUT } from '@/lib/cached-example';
+import { DEFAULT_INPUT } from '@/lib/cached-example';
 import { toast } from 'sonner';
 import { ExportFormats } from '@/components/export-formats';
 import { Network, FileText, BookOpen, Bot, Code } from 'lucide-react';
@@ -111,14 +111,14 @@ export default function Home() {
     }
   }, [isLoading, elapsedSeconds, warmUpDialogDismissed]);
 
-  // Auto-extract the default LeBron article on first page load. The
+  // Auto-extract the default article on first page load. The
   // /api/extract route hits the 1-week Supabase result cache, so this
   // becomes a near-instant cache hit after the first run within a week.
   const autoExtractFiredRef = useRef(false);
   useEffect(() => {
     if (autoExtractFiredRef.current) return;
     autoExtractFiredRef.current = true;
-    handleExtract({ mode: 'text', text: LEBRON_DEFAULT_INPUT });
+    handleExtract({ mode: 'text', text: DEFAULT_INPUT });
   }, []);
 
   const handleExtract = async (input: ExtractionInput) => {
@@ -294,7 +294,7 @@ export default function Home() {
                 onCancel={handleCancelExtraction}
                 isLoading={isLoading}
                 elapsedSeconds={elapsedSeconds}
-                initialText={LEBRON_DEFAULT_INPUT}
+                initialText={DEFAULT_INPUT}
               />
             </div>
           </div>

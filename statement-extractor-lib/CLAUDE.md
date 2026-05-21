@@ -159,11 +159,13 @@ Note: `RawTriple` is a deprecated alias for `SplitSentence` (backwards compatibi
 
 ### GLiNER2 Relation Extraction
 
-The `gliner2_extractor` uses 324 default predicates from `data/default_predicates.json` organized into 21 categories:
+The `gliner2_extractor` uses 395 default predicates from `data/default_predicates.json` organized into 27 categories. The corporate/finance categories are joined by general-domain ones (`sports_competition`, `membership_affiliation`, `achievement_recognition`, `creative_works`, `biographical`, `events_participation`) so non-corporate sentences have a correct predicate to match instead of being forced onto a least-bad corporate guess.
 
-- **All matching relations returned** - Every relation above confidence threshold is kept (not just the best one)
-- **Category-based iteration** - Processes each category separately to stay under GLiNER2's ~25 label limit
-- **Confidence filtering** - Relations below `min_confidence` (default 0.75) are filtered out
+- **Category-based iteration** - Processes each category separately to stay under GLiNER2's ~25 label limit (one model pass per category)
+- **Span snapping (boundary quality)** - GLiNER2's *entity* extractor produces clean, well-bounded spans (`Beats Electronics`, `$3 billion`), but its *relation* extractor sometimes returns mis-bounded heads/tails (`Apple acquired` with the verb glued on, `Electronics` as a fragment). We extract entity spans once per sentence and snap every relation head/tail onto the matching entity span (exact, else longest containing/contained span). A span that anchors to no recognized entity is a hallucination and its relation is dropped. Snapping also yields the entity type for free, so there is no separate per-head/tail type re-extraction. Self-relations (subject == object after snapping) are dropped as noise.
+- **Per-predicate admission** - A candidate is admitted only if its confidence clears its own `threshold` in the JSON (falls back to `min_confidence`, default 0.75). The per-predicate thresholds are now honored — previously only the global floor was applied.
+- **Best predicate per *unordered* entity pair** - GLiNER2 relation extraction is forced-choice and cannot answer "none", so for any sentence it scores many predicates highly. We keep only the single highest-confidence predicate per entity pair (not all matches), then require it to clear `min_top_confidence` (default 0.80). Pairs are keyed *unordered* so a reverse-direction guess (`Oppenheimer --[chartered_by]--> Christopher Nolan`, 0.90) competes against — and loses to — the correct `Christopher Nolan --[directed]--> Oppenheimer` (1.00) instead of surviving as its own pair. This is what prevents nonsense like `Lakers --[pioneers]--> Western Conference Finals`; with the expanded vocab the winning predicate is now a correct one (e.g. `advanced_to`).
+- **Optional category margin** - `min_category_margin` (default 0.0 = off) can require the winner to beat the best different-category predicate by a margin. Off by default because GLiNER2 confidence saturates near 1.0, so a margin wrongly drops correct extractions that have a cross-category near-synonym.
 - **Entity type inference** - Subject/object types determined via separate GLiNER2 entity extraction on source text
 - **Classification schemas** - Labeler plugins can provide schemas that run in Stage 2 (stored in `ctx.classification_results`)
 

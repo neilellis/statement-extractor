@@ -123,6 +123,8 @@ class GLiNER2Extractor(BaseExtractorPlugin):
         entity_types: Optional[list[str]] = None,
         classification_schemas: Optional[list[ClassificationSchema]] = None,
         min_confidence: float = 0.75,
+        min_top_confidence: float = 0.80,
+        min_category_margin: float = 0.0,
     ):
         """
         Initialize the GLiNER2 extractor.
@@ -133,13 +135,30 @@ class GLiNER2Extractor(BaseExtractorPlugin):
             entity_types: Optional list of entity types to extract.
                          If not provided, uses bundled default from JSON config.
             classification_schemas: Optional list of classification schemas from labelers
-            min_confidence: Minimum confidence threshold for relation extraction (default 0.75)
+            min_confidence: Admission floor for a candidate relation. Used as a
+                            fallback only when a predicate has no per-predicate
+                            ``threshold`` in the JSON config (default 0.75).
+            min_top_confidence: The winning predicate for a (subject, object) pair
+                            must score at least this much, or the pair is dropped
+                            (default 0.80). Raised above the admission floor so a
+                            single weak guess is never emitted.
+            min_category_margin: Optional guard (default 0.0 = off). When > 0, the
+                            winning predicate must beat the best competing predicate
+                            from a *different* category by this margin or the pair is
+                            dropped. Disabled by default because GLiNER2's relation
+                            confidence saturates near 1.0 for any plausible predicate,
+                            so a true predicate (e.g. ``plays_for``) and a cross-category
+                            near-synonym (e.g. ``played_in``) both score ~1.0 and a
+                            margin would wrongly drop the correct extraction. Only
+                            useful with a narrow, non-overlapping custom vocabulary.
         """
         self._predicates_file = Path(predicates_file) if predicates_file else None
         self._predicate_categories: Optional[dict[str, dict[str, PredicateConfig]]] = None
         self._entity_types = entity_types
         self._classification_schemas = classification_schemas or []
         self._min_confidence = min_confidence
+        self._min_top_confidence = min_top_confidence
+        self._min_category_margin = min_category_margin
         self._model = None
 
         # Load custom predicates if file provided
@@ -337,9 +356,19 @@ class GLiNER2Extractor(BaseExtractorPlugin):
         """
         logger.debug(f"Attempting relation extraction for: '{sentence.text[:80]}...'")
 
+        # Extract clean entity spans once. GLiNER2's entity extractor reliably
+        # produces well-bounded spans (e.g. "Beats Electronics", "$3 billion"),
+        # whereas its relation extractor sometimes returns mis-bounded fragments
+        # ("Apple acquired", "Electronics"). We snap every relation head/tail to
+        # one of these clean spans, which both fixes boundaries and lets us reuse
+        # the entity type instead of re-running entity extraction per head/tail.
+        entity_spans = self._extract_entity_spans(model, sentence.text)
+        type_map = {text.strip().lower(): etype for text, etype in entity_spans}
+
         # Iterate through each category separately to stay under GLiNER2's ~25 label limit
         # Use schema API with entities + relations together for better extraction
-        all_relations: list[tuple[str, str, str, str, float]] = []  # (head, rel_type, tail, category, confidence)
+        # (head, rel_type, tail, category, confidence, threshold)
+        all_relations: list[tuple[str, str, str, str, float, float]] = []
 
         for category_name, category_predicates in predicate_categories.items():
             # Build relations dict with descriptions for GLiNER2 schema API
@@ -365,11 +394,36 @@ class GLiNER2Extractor(BaseExtractorPlugin):
                     if not relations:
                         continue
 
+                    pred_cfg = category_predicates.get(rel_type, {})
+                    pred_threshold = (
+                        float(pred_cfg.get("threshold", self._min_confidence))
+                        if isinstance(pred_cfg, dict)
+                        else self._min_confidence
+                    )
+
                     for rel in relations:
                         head, tail, confidence = self._parse_relation(rel)
-                        if head and tail:
-                            all_relations.append((head, rel_type, tail, category_name, confidence))
-                            logger.debug(f"  [{category_name}] {head} --[{rel_type}]--> {tail} (conf={confidence:.2f})")
+                        if not (head and tail):
+                            continue
+
+                        # Snap mis-bounded relation spans onto clean entity spans.
+                        snapped_head = self._snap_to_entity(head, entity_spans)
+                        snapped_tail = self._snap_to_entity(tail, entity_spans)
+                        if snapped_head is None or snapped_tail is None:
+                            logger.debug(
+                                f"  [{category_name}] dropped unanchored span: "
+                                f"{head!r} --[{rel_type}]--> {tail!r}"
+                            )
+                            continue
+                        head, tail = snapped_head, snapped_tail
+
+                        # Drop self-relations (subject == object); these are noise.
+                        if head.strip().lower() == tail.strip().lower():
+                            logger.debug(f"  [{category_name}] dropped self-relation on {head!r}")
+                            continue
+
+                        all_relations.append((head, rel_type, tail, category_name, confidence, pred_threshold))
+                        logger.debug(f"  [{category_name}] {head} --[{rel_type}]--> {tail} (conf={confidence:.2f})")
 
             except Exception as e:
                 logger.debug(f"  Category {category_name} extraction failed: {e}")
@@ -382,28 +436,20 @@ class GLiNER2Extractor(BaseExtractorPlugin):
             logger.debug(f"No GLiNER2 relation match in: '{sentence.text[:60]}...'")
             return []
 
-        # Filter by confidence threshold and sort descending
-        all_relations = [(h, r, t, c, conf) for h, r, t, c, conf in all_relations if conf >= self._min_confidence]
-        all_relations.sort(reverse=True, key=lambda x: x[4])  # Sort by confidence
-        statements = []
-
-        filtered_count = total_found - len(all_relations)
-        if filtered_count > 0:
-            logger.debug(f"  Filtered {filtered_count} relations below confidence threshold ({self._min_confidence})")
-
-        if not all_relations:
-            logger.debug(f"No relations above confidence threshold ({self._min_confidence})")
+        selected = self._select_best_relations(all_relations, sentence.text)
+        if not selected:
             return []
 
-        for head, rel_type, tail, category, confidence in all_relations:
+        statements = []
+        for head, rel_type, tail, category, confidence in selected:
             logger.info(
                 f"GLiNER2 relation match: {head} --[{rel_type}]--> {tail} "
                 f"(category={category}, confidence={confidence:.2f})"
             )
 
-            # Get entity types
-            subj_type = self._infer_entity_type(head, model, sentence.text)
-            obj_type = self._infer_entity_type(tail, model, sentence.text)
+            # Entity types come from the clean spans we snapped to (no re-extraction).
+            subj_type = type_map.get(head.strip().lower(), EntityType.UNKNOWN)
+            obj_type = type_map.get(tail.strip().lower(), EntityType.UNKNOWN)
             logger.debug(f"  Entity types: {subj_type.value}, {obj_type.value}")
 
             stmt = PipelineStatement(
@@ -426,6 +472,94 @@ class GLiNER2Extractor(BaseExtractorPlugin):
             statements.append(stmt)
 
         return statements
+
+    def _select_best_relations(
+        self,
+        all_relations: list[tuple[str, str, str, str, float, float]],
+        source_text: str,
+    ) -> list[tuple[str, str, str, str, float]]:
+        """
+        Reduce GLiNER2's raw relation candidates to at most one per entity pair.
+
+        GLiNER2 relation extraction is forced-choice: given a schema of candidate
+        predicates it scores each one, but it cannot say "none of these apply".
+        For sentences whose true relation is not in the vocabulary, several
+        unrelated predicates fire at similar (high) confidence — emitting all of
+        them produced nonsense like Lakers --[pioneers]--> Western Conference Finals.
+
+        Selection rules (all configurable via the constructor):
+          1. Admit a candidate only if its confidence clears its own per-predicate
+             ``threshold`` from the JSON (falls back to ``min_confidence``).
+          2. Group admitted candidates by their (subject, object) span pair.
+          3. Within a pair, take the single highest-confidence predicate.
+          4. Drop the pair if the winner is below ``min_top_confidence``.
+          5. (Opt-in, ``min_category_margin`` > 0) Drop the pair if the winner does
+             not beat the best predicate from a *different* category by that margin.
+             Off by default — GLiNER2 confidence saturates near 1.0, so a margin
+             cannot tell a real cross-category synonym from genuine ambiguity.
+
+        With the expanded default vocabulary the real fix is rules 1-4: most
+        sentences now have a correct predicate that wins its pair outright, so
+        the earlier "least-bad guess from a corporate-only vocabulary" no longer
+        happens.
+
+        Args:
+            all_relations: Raw candidates as
+                (head, rel_type, tail, category, confidence, threshold) tuples.
+            source_text: The sentence, for logging.
+
+        Returns:
+            List of (head, rel_type, tail, category, confidence) — one per kept pair.
+        """
+        from collections import defaultdict
+
+        admitted = [r for r in all_relations if r[4] >= r[5]]
+        if not admitted:
+            logger.debug(f"No relations cleared per-predicate thresholds: '{source_text[:60]}...'")
+            return []
+
+        # Group by *unordered* entity pair. A single atomic sentence expresses one
+        # relation between a given pair of entities; keying on the ordered pair would
+        # let a reverse-direction guess (e.g. Oppenheimer --[chartered_by]--> Nolan,
+        # 0.90) survive alongside the correct Nolan --[directed]--> Oppenheimer (1.00).
+        # Unordered grouping forces both directions to compete so the best wins.
+        groups: dict[tuple[str, str], list[tuple[str, str, str, str, float]]] = defaultdict(list)
+        for head, rel_type, tail, category, confidence, _threshold in admitted:
+            key = tuple(sorted((head.strip().lower(), tail.strip().lower())))
+            groups[key].append((head, rel_type, tail, category, confidence))
+
+        selected: list[tuple[str, str, str, str, float]] = []
+        for candidates in groups.values():
+            candidates.sort(reverse=True, key=lambda x: x[4])
+            top = candidates[0]
+            top_category, top_conf = top[3], top[4]
+
+            if top_conf < self._min_top_confidence:
+                logger.debug(
+                    f"  Dropped ({top[0]!r} -> {top[2]!r}): best predicate "
+                    f"{top[1]}={top_conf:.2f} below top floor {self._min_top_confidence}"
+                )
+                continue
+
+            # Best competing predicate from a different category
+            rival = next((c for c in candidates if c[3] != top_category), None)
+            if rival is not None and (top_conf - rival[4]) < self._min_category_margin:
+                logger.info(
+                    f"  Dropped ambiguous ({top[0]!r} -> {top[2]!r}): "
+                    f"{top[1]}({top_category})={top_conf:.2f} vs "
+                    f"{rival[1]}({rival[3]})={rival[4]:.2f} within margin "
+                    f"{self._min_category_margin} — no clear predicate, likely no real relation"
+                )
+                continue
+
+            selected.append(top)
+
+        selected.sort(reverse=True, key=lambda x: x[4])
+        logger.debug(
+            f"  Selected {len(selected)} relation(s) from {len(groups)} entity pair(s) "
+            f"({len(admitted)} admitted candidates) for: '{source_text[:60]}...'"
+        )
+        return selected
 
     def _extract_with_entities(
         self,
@@ -514,32 +648,65 @@ class GLiNER2Extractor(BaseExtractorPlugin):
         logger.warning(f"    Unknown relation format: {type(rel).__name__}")
         return "", "", 0.0
 
-    def _infer_entity_type(
-        self,
-        text: str,
-        model,
-        source_text: str,
-    ) -> EntityType:
-        """Infer entity type using GLiNER2 entity extraction."""
+    def _extract_entity_spans(self, model, source_text: str) -> list[tuple[str, EntityType]]:
+        """
+        Extract clean entity spans (text + type) from the source text in one pass.
+
+        These well-bounded spans are the anchor that relation head/tail spans are
+        snapped to. Returns ``(text, EntityType)`` tuples; an empty list on failure.
+        """
         try:
-            result = model.extract_entities(source_text, self._get_entity_types(), include_confidence=True)
-            entities = result.get("entities", {})
-
-            text_lower = text.lower()
-            for entity_type, entity_list in entities.items():
-                for entity in entity_list:
-                    if isinstance(entity, dict):
-                        entity_text = entity.get("text", "").lower()
-                    else:
-                        entity_text = str(entity).lower()
-
-                    if entity_text == text_lower or entity_text in text_lower or text_lower in entity_text:
-                        return GLINER_TYPE_MAP.get(entity_type.lower(), EntityType.UNKNOWN)
-
+            result = model.extract_entities(
+                source_text, self._get_entity_types(), include_confidence=True
+            )
         except Exception as e:
-            logger.debug(f"Entity type inference failed: {e}")
+            logger.debug(f"Entity span extraction failed: {e}")
+            return []
 
-        return EntityType.UNKNOWN
+        spans: list[tuple[str, EntityType]] = []
+        for entity_type, entity_list in result.get("entities", {}).items():
+            mapped = GLINER_TYPE_MAP.get(entity_type.lower(), EntityType.UNKNOWN)
+            for entity in entity_list:
+                text = entity.get("text", "") if isinstance(entity, dict) else str(entity)
+                if text.strip():
+                    spans.append((text.strip(), mapped))
+        return spans
+
+    def _snap_to_entity(
+        self,
+        span: str,
+        entity_spans: list[tuple[str, EntityType]],
+    ) -> Optional[str]:
+        """
+        Snap a relation head/tail span onto the matching clean entity span.
+
+        GLiNER2's relation extractor sometimes returns mis-bounded spans — a verb
+        glued on ("Apple acquired") or a fragment ("Electronics" for "Beats
+        Electronics"). Each clean entity span comes from the entity extractor.
+
+        Matching, in priority order:
+          1. Exact (case-insensitive) → return the entity's canonical casing.
+          2. Containment in either direction (span ⊇ entity, or span ⊂ entity) →
+             return the longest such entity (the most complete boundary).
+
+        Returns the snapped entity text, or ``None`` if the span anchors to no
+        recognized entity (a hallucinated span — the caller drops the relation).
+        """
+        s = span.strip().lower()
+        if not s:
+            return None
+
+        for text, _etype in entity_spans:
+            if text.strip().lower() == s:
+                return text
+
+        best: Optional[str] = None
+        for text, _etype in entity_spans:
+            t = text.strip().lower()
+            if t in s or s in t:
+                if best is None or len(text) > len(best):
+                    best = text
+        return best
 
 
 # Allow importing without decorator for testing

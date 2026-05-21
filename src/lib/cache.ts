@@ -7,8 +7,8 @@ const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 // 7 days — Vercel-side KV-style cache lifetime for the demo's default
 // extraction (and any other request whose input hash matches). Bumped from
-// 24h so the LeBron auto-extraction we fire on every page load doesn't
-// re-trigger the Cerebrium pipeline more than once a week.
+// 24h so the default-article auto-extraction we fire on every page load
+// doesn't re-trigger the Cerebrium pipeline more than once a week.
 const CACHE_TTL_HOURS = 24 * 7;
 
 function getSupabaseClient(): SupabaseClient | null {
