@@ -1,20 +1,23 @@
 name: apple_google_ai_partnership
 description: |
-  Apple/Google AI partnership press piece (October 3, 2023). Pins three
-  canonical resolutions that the embedding + LLM qualifier reliably gets
-  right across runs: Tim Cook (Q265852), Apple Inc. (SEC-CIK:0000320193 /
-  Q312), and Google (Q95). Smoke test for the common
-  "exec + their employer" pattern.
+  Apple/Google AI partnership press piece (October 3, 2023). Pins four
+  canonical resolutions the embedding + LLM qualifier reliably gets right:
+  Tim Cook (Q265852), Apple Inc. (SEC-CIK:0000320193 / Q312), bare "Apple"
+  (must resolve to Apple Inc., not the brand), and Google (Q95). Smoke
+  test for the common "exec + their employer" pattern.
 
-  Known non-deterministic behaviours intentionally NOT locked in here:
-   - "Sundar Pichai" is extracted by the splitter but is sometimes dropped
+  The bare-"Apple" rule pins the brand-vs-company fix in
+  embedding_company._drop_brand_duplicates(): wikidata records whose
+  description starts with "brand" (e.g. Q136298537 = "brand owned by
+  Apple, Inc.") are filtered out when an authoritative same-name record
+  is also present. Without this filter the qualifier sometimes resolved
+  bare "Apple" to Q136298537 (the brand) rather than Apple Inc. (Q312 /
+  SEC-CIK / GLEIF).
+
+  Known non-deterministic behaviour intentionally NOT locked in:
+   - "Sundar Pichai" is extracted by the splitter but sometimes dropped
      by the GLiNER2 stage before reaching labeled_statements. Re-introduce
      a Pichai rule once the extractor is stable on this article.
-   - Bare "Apple" (without "Inc.") sometimes mis-resolves to Wikidata
-     Q136298537, which is the Apple *brand* (P31=brand), not Apple Inc.
-     the company (Q312). Fix the brand-vs-company disambiguation in
-     embedding_company.py first, then add a
-     `must_not_match: "^WIKIDATA:Q136298537$"` rule on the "Apple" entity.
 text: |
   Apple Inc. announced on October 3, 2023, a groundbreaking partnership with Google aimed at advancing artificial intelligence and machine learning across its product ecosystem. The collaboration intends to integrate Google's TensorFlow platform with Apple's existing AI initiatives, creating a more seamless and powerful user experience for iPhone, iPad, and Mac users. Tim Cook, Apple's CEO, stated, "By joining forces with Google, we are committed to harnessing the potential of AI to enhance the functionality of our devices while ensuring user privacy and security remain our top priority." The partnership marks a significant shift in the tech industry, where previously, the two companies have competently pursued individual paths.
 
@@ -29,8 +32,14 @@ expect:
 
     - text: "Apple Inc."
       must_resolve: true
-      canonical_id_matches: "(?i)^(sec-cik:0000320193|wikidata:Q312)$"
-      reason: "Apple Inc.; SEC CIK 0000320193 / Wikidata Q312"
+      canonical_id_matches: "(?i)^(sec-cik:0000320193|wikidata:Q312|gleif:HWUPKR0MPOU8FGXBT394)$"
+      reason: "Apple Inc.; SEC CIK 0000320193 / Wikidata Q312 / GLEIF LEI HWUPKR0MPOU8FGXBT394"
+
+    - text: "Apple"
+      must_resolve: true
+      canonical_id_matches: "(?i)^(sec-cik:0000320193|wikidata:Q312|gleif:HWUPKR0MPOU8FGXBT394)$"
+      canonical_id_must_not_match: "(?i)^wikidata:Q136298537$"
+      reason: "Bare 'Apple' refers to Apple Inc.; never the Apple brand (Q136298537)"
 
     - text: "Google"
       must_resolve: true

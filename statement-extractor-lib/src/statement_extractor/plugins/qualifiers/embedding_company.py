@@ -107,6 +107,73 @@ def _is_associational_phrase(name: str) -> bool:
     return last in _ASSOCIATIONAL_SUFFIXES
 
 
+# Common legal suffixes stripped during candidate-name normalization. Used by
+# the brand-vs-company dedup below to recognise that 'Apple' and 'Apple Inc.'
+# refer to the same entity (after suffix removal) so a wikidata brand record
+# can be filtered out when an authoritative company record is also present.
+_COMPANY_SUFFIXES: tuple[str, ...] = (
+    " inc.", " inc", " corp.", " corp", " corporation",
+    " ltd.", " ltd", " limited", " plc", " llc", " l.l.c.",
+    " co.", " co", " company", " group", " holdings", " s.a.", " s.a",
+    " ag", " gmbh", " bv", " n.v.", " nv", " sas", " sa",
+)
+
+
+def _normalize_company_name(name: str) -> str:
+    """Lowercase and strip a trailing legal suffix. Used only to detect duplicates."""
+    n = name.lower().strip().rstrip(",.")
+    while True:
+        for s in _COMPANY_SUFFIXES:
+            if n.endswith(s):
+                n = n[: -len(s)].strip().rstrip(",.")
+                break
+        else:
+            break
+    return n
+
+
+def _is_likely_brand_record(record) -> bool:
+    """Detect Wikidata records that describe a brand rather than the underlying company.
+
+    Wikidata stores brand assets (Apple Q136298537, Coca-Cola the brand, etc.) as
+    separate items from the company that owns them. These records carry a
+    description like "brand owned by …" and lack the corporate metadata
+    (executives, LEI, exchange listings) that real-company records have. When
+    they appear alongside an authoritative same-name company record they
+    confuse the LLM into picking the brand. We treat the literal word "brand"
+    in the description as a strong signal.
+    """
+    if getattr(record, "source", None) != "wikidata":
+        return False
+    desc = (record.record or {}).get("description") or ""
+    return "brand" in desc.lower()
+
+
+def _drop_brand_duplicates(candidates: list[tuple]) -> list[tuple]:
+    """Drop wikidata brand records when an authoritative same-name candidate exists.
+
+    Operates on the post-similarity-filter candidate list. A candidate is
+    dropped iff:
+      1. It is flagged by :func:`_is_likely_brand_record`, AND
+      2. Another candidate exists whose normalized name (legal-suffix-stripped,
+         lowercased) matches AND which is *not* itself a brand record.
+
+    No-op for queries where the only same-name candidates are themselves
+    Wikidata records (e.g. some non-US companies whose only DB entries come
+    from Wikidata) — those keep their existing resolution.
+    """
+    has_other_name = set()
+    for record, _ in candidates:
+        if not _is_likely_brand_record(record):
+            has_other_name.add(_normalize_company_name(record.name))
+    out = [
+        (r, s)
+        for r, s in candidates
+        if not (_is_likely_brand_record(r) and _normalize_company_name(r.name) in has_other_name)
+    ]
+    return out
+
+
 def _sentence_around_span(text: str, span: tuple[int, int], max_chars: int = 400) -> str:
     """Slice ``text`` outward from ``span`` to nearest sentence boundary, capped at ``max_chars``."""
     start, end = span
@@ -299,6 +366,18 @@ class EmbeddingCompanyQualifier(BaseQualifierPlugin):
             logger.debug(f"    No matches found above threshold {self._min_similarity}")
             self._cache[cache_key] = None
             return None
+
+        # Drop wikidata "brand" records (description contains "brand") whenever
+        # a same-name authoritative record is also present. Stops 'Apple' from
+        # resolving to Q136298537 ("brand owned by Apple, Inc.") when Apple Inc.
+        # is on the candidate list.
+        pre_brand = len(results)
+        results = _drop_brand_duplicates(results)
+        dropped_brand = pre_brand - len(results)
+        if dropped_brand:
+            logger.info(
+                f"    Dropped {dropped_brand} wikidata brand-record duplicate(s) for '{entity.text}'"
+            )
 
         # Log all candidates (scores are prominence-adjusted)
         logger.info(f"    Found {len(results)} candidates for '{entity.text}' (prominence-adjusted):")
