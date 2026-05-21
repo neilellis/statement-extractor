@@ -1,0 +1,39 @@
+name: apple_google_ai_partnership
+description: |
+  Apple/Google AI partnership press piece (October 3, 2023). Pins four
+  canonical resolutions that the embedding + LLM qualifier currently gets
+  right: Tim Cook (Q265852), Sundar Pichai (Q3503829), Apple Inc.
+  (SEC-CIK:0000320193), and Google (Q95). Acts as a smoke test for the
+  common "exec + their employer" pattern.
+
+  NB: bare "Apple" (without "Inc.") still mis-resolves to Wikidata
+  Q136298537, which is the Apple *brand* (P31=brand), not Apple Inc. the
+  company (Q312). That bug is intentionally NOT locked in here — fix the
+  brand-vs-company disambiguation in embedding_company.py first, then add a
+  `must_not_match: "^WIKIDATA:Q136298537$"` rule on the "Apple" entity.
+text: |
+  Apple Inc. announced on October 3, 2023, a groundbreaking partnership with Google aimed at advancing artificial intelligence and machine learning across its product ecosystem. The collaboration intends to integrate Google's TensorFlow platform with Apple's existing AI initiatives, creating a more seamless and powerful user experience for iPhone, iPad, and Mac users. Tim Cook, Apple's CEO, stated, "By joining forces with Google, we are committed to harnessing the potential of AI to enhance the functionality of our devices while ensuring user privacy and security remain our top priority." The partnership marks a significant shift in the tech industry, where previously, the two companies have competently pursued individual paths.
+
+  The announcement was made during Apple's annual hardware event, which drew attention from industry leaders and enthusiasts alike. Sundar Pichai, CEO of Google, emphasized the potential impact of the technology, saying, "This collaboration is about pushing the boundaries of what AI can do while providing consumers with smarter, more personalized experiences." Analysts predict that this partnership could lead to a substantial increase in the adoption of AI capabilities in mobile devices, estimating a 30% rise in the use of machine learning applications over the next two years. With the tech landscape continually evolving, the partnership underscores the necessity for major players to work together to innovate while navigating growing consumer expectations and regulatory scrutiny.
+expect:
+  min_statements: 5
+  entities:
+    - text: "Tim Cook"
+      must_resolve: true
+      canonical_id_matches: "(?i)^wikidata:Q265852$"
+      reason: "Apple CEO; QID Q265852"
+
+    - text: "Sundar Pichai"
+      must_resolve: true
+      canonical_id_matches: "(?i)^wikidata:Q3503829$"
+      reason: "Google/Alphabet CEO; QID Q3503829"
+
+    - text: "Apple Inc."
+      must_resolve: true
+      canonical_id_matches: "(?i)^(sec-cik:0000320193|wikidata:Q312)$"
+      reason: "Apple Inc.; SEC CIK 0000320193 / Wikidata Q312"
+
+    - text: "Google"
+      must_resolve: true
+      canonical_id_matches: "(?i)^wikidata:Q95$"
+      reason: "Google LLC; QID Q95"

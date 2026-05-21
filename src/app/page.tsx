@@ -32,6 +32,13 @@ const POLL_INTERVAL_MS = 2_000;
 // the user. The user can also hit Cancel to bail out before this fires.
 const POLL_TIMEOUT_MS = 60 * 60 * 1000;
 
+// Module-level guard so the initial cached extraction fires exactly once per
+// page load. A per-component ref would reset on any remount (React StrictMode
+// in dev, Fast Refresh, a parent re-key) and re-fire the auto-extract — which
+// is what made hitting Cancel appear to "re-submit". This only resets on a
+// full page reload, which is the intended "initial page load only" semantics.
+let initialExtractFired = false;
+
 interface ExtractionPoll {
   run_id?: string;
   status?: 'pending' | 'running' | 'succeeded' | 'failed' | 'unknown';
@@ -111,13 +118,14 @@ export default function Home() {
     }
   }, [isLoading, elapsedSeconds, warmUpDialogDismissed]);
 
-  // Auto-extract the default article on first page load. The
+  // Auto-extract the default article on first page load only. The
   // /api/extract route hits the 1-week Supabase result cache, so this
   // becomes a near-instant cache hit after the first run within a week.
-  const autoExtractFiredRef = useRef(false);
+  // Guarded at module scope (see initialExtractFired) so a remount can't
+  // re-fire it — e.g. after the user cancels an in-flight run.
   useEffect(() => {
-    if (autoExtractFiredRef.current) return;
-    autoExtractFiredRef.current = true;
+    if (initialExtractFired) return;
+    initialExtractFired = true;
     handleExtract({ mode: 'text', text: DEFAULT_INPUT });
   }, []);
 
@@ -185,9 +193,12 @@ export default function Home() {
       console.error('Extraction error:', error);
       const message = error instanceof Error ? error.message : 'Failed to extract statements';
       // User-initiated cancel: swallow silently. The poll loop throws an
-      // Error('aborted') when the AbortController fires; we don't want to
-      // show a toast or the timeout dialog for that.
-      if (/^aborted$/i.test(message)) {
+      // Error('aborted') when aborted during its sleep; an abort during the
+      // status fetch surfaces as a DOMException named 'AbortError'. Treat both
+      // as a cancel so we don't show an error toast or the timeout dialog.
+      const wasCancelled =
+        /^aborted$/i.test(message) || (error as { name?: string } | null)?.name === 'AbortError';
+      if (wasCancelled) {
         toast.info('Cancelled');
         return;
       }
